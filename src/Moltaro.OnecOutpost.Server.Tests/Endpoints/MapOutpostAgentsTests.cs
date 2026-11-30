@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Moltaro.OnecOutpost.TestSupport;
 using Moltaro.OnecOutpost.TestSupport.Loopback;
 
 namespace Moltaro.OnecOutpost.Server.Tests.Endpoints;
@@ -59,6 +60,27 @@ public sealed class MapOutpostAgentsTests
         await using WebApplication app = CreateApplication(withServer: false);
 
         Assert.Throws<InvalidOperationException>(() => app.MapOutpostAgents("/outpost"));
+    }
+
+    // Mapping resolves the server, so it refuses what resolving the server refuses: a signing key from neither
+    // SigningKeyPem nor an IOutpostSigningKeySource, or from both.
+    [Theory]
+    [InlineData("neither", "neither")]
+    [InlineData("both", "only one of the two")]
+    public async Task Mapping_with_neither_or_both_of_a_signing_key_and_a_key_source_is_refused_with_a_message_that_names_both(
+        string keys,
+        string saying)
+    {
+        await using WebApplication app = keys == "neither"
+            ? ServerSetup.CreateApplication(options => options.SigningKeyPem = null)
+            : ServerSetup.CreateApplication(keySource: new TestKeySource());
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => app.MapOutpostAgents("/outpost"));
+
+        Assert.Contains(nameof(OutpostServerOptions.SigningKeyPem), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(IOutpostSigningKeySource), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(saying, exception.Message, StringComparison.Ordinal);
     }
 
     private static WebApplication CreateApplication(bool withServer)

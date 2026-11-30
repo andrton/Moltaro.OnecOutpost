@@ -11,6 +11,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The short README of the package, for nuget.org, which resolves no relative link: absolute links only. The
+         repository's README.md is for GitHub. -->
+    <None Update="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <!-- Npgsql would bring its lowest allowed version; at the version of EF Core, every EF Core assembly of the
          package is of one version. -->

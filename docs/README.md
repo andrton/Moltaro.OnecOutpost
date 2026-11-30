@@ -9,6 +9,7 @@ Product documentation and active work are kept apart.
 | [`agent-files.md`](agent-files.md) | Agent data files, audit entries and COM worker messages | With the formats it describes |
 | `guides/` | [Writing scripts](guides/scripts.md), [Installing and running an agent](guides/agent.md) and [Embedding the server](guides/server.md) | With the behavior they show |
 | `explanations/` | [The path of a command](explanations/command-path.md) ([animated](explanations/command-path.html)), [Why a command never runs twice](explanations/never-twice.md) ([animated](explanations/never-twice.html)) and [How the library is built](explanations/library-architecture.md) ([standalone figure](explanations/library-architecture.html)) | With the behavior they explain |
+| [`src/Moltaro.OnecOutpost.Server/README.md`](../src/Moltaro.OnecOutpost.Server/README.md) | **The README of the NuGet package**, which nuget.org shows: what the server is, how to install and embed it, and absolute links to the guides and the repository's README. The repository's own [`README.md`](../README.md) is not packed | With each release, whose tag its links name. Absolute links only, since nuget.org resolves no relative path |
 | [`work/`](work/README.md) | **Working documents**: what is being built now. Epics, their goals, requirements and open questions | Often, while the work is in progress. A working document describes intent, not delivered behavior |
 
 ## Rules

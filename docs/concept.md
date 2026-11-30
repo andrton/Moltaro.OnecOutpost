@@ -389,7 +389,11 @@ Write.
 ## 5. Hosting
 
 **The server** is added to an ASP.NET Core application with its options, and maps the
-endpoints of the agents under a prefix the application chooses. The application provides:
+endpoints of the agents under a prefix the application chooses. An application whose
+endpoints are its own, such as MVC controllers created from a container of its own, serves
+the same requests from one action instead: it allows anonymous access to it, gives it no
+request timeout, lets nothing read the body before the library, and passes the requests
+and answers through as they are. The application provides:
 
 - **`ISignals` of [Moltaro.Signals](https://github.com/andrton/Moltaro.Signals)**, from the
   nuget.org package. On one node it is an in-process `SignalHost`. On several nodes it is a
@@ -406,12 +410,17 @@ endpoints of the agents under a prefix the application chooses. The application 
   from their signed UTF-8 text. Every node removes ended commands after their retention,
   and pairing tokens when they expire; removing is idempotent.
 - **The signing key**, from the application's own secret storage. The store never holds
-  it.
+  it. The application gives it with the options, or registers a source that the server
+  calls when it first needs the key, never at the start, so that a key created or read
+  only at runtime is enough. The server keeps the first key it obtains; a failure to
+  obtain it fails the call or the request that needed it, which can be tried again.
 - **The authorization of callers.** Who may call Read or Write is the application's
   decision. The library authenticates only agents.
 
 Its nodes need no sticky sessions. The ingress in front of them must let a poll stay open
-for its timeout and let an outcome of the size limit through.
+for its timeout and let an outcome of the size limit through. A node that stops ends its
+held polls at once when its container has the application's lifetime; without it, a held
+poll ends when its hold does, up to the poll timeout, or when the web server aborts it.
 
 **The agent** runs as a Windows service under its own account, not LocalSystem.
 - Its machine needs the COM connector of the same version as the 1C cluster. As far as is
@@ -512,6 +521,10 @@ These types and methods are in the `Moltaro.OnecOutpost.Server` package. See
 
 - `AddOutpostServer` registers the server with its `OutpostServerOptions`, and
   `MapOutpostAgents` maps the endpoints of the agents under a prefix;
+- `OutpostAgentRequests` serves the same requests from an endpoint of the application,
+  such as an MVC action routed `{version}/{request}`, with `HandleAsync`;
+- the signing key is `SigningKeyPem` of the options, or comes from an
+  `IOutpostSigningKeySource` that the application registers;
 - `IOutpostServer` has these operations:
   - `CreatePairingTokenAsync` creates an `OutpostPairingToken`;
   - `GetAgentsAsync` lists the agents as `OutpostAgent`, with their bases as

@@ -21,11 +21,15 @@ namespace Moltaro.OnecOutpost.Server.Endpoints;
 // The store keeps the first outcome of a command from the agent it was handed to, or one that replaces an outcome the
 // server set (rule 11); every other is confirmed and changes nothing. The calls that wait for the command learn of a
 // kept outcome through the signals, once it is committed.
+//
+// The signing key is taken once the agent is found paired and not revoked, and before the body is read, so before an
+// outcome is kept or any answer, a signed refusal included, is signed: a key that cannot be obtained fails the request
+// and changes nothing.
 internal sealed class OutcomeHandler
 {
     private readonly OutpostStore _store;
 
-    private readonly ServerSigningKey _signingKey;
+    private readonly SigningKeyHolder _signingKeys;
 
     private readonly ISignals _signals;
 
@@ -34,12 +38,12 @@ internal sealed class OutcomeHandler
 
     public OutcomeHandler(
         OutpostStore store,
-        ServerSigningKey signingKey,
+        SigningKeyHolder signingKeys,
         ISignals signals,
         OutpostServerOptions options)
     {
         _store = store;
-        _signingKey = signingKey;
+        _signingKeys = signingKeys;
         _signals = signals;
         _options = options;
     }
@@ -61,6 +65,8 @@ internal sealed class OutcomeHandler
             return;
         }
 
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(context.RequestAborted);
+
         byte[]? body = await AgentRequests.ReadBodyAsync(context);
 
         if (body is null)
@@ -80,7 +86,7 @@ internal sealed class OutcomeHandler
         }
         catch (OutpostProtocolException exception)
         {
-            await WriteRefusalAsync(context, agentId, body, exception.Code);
+            await WriteRefusalAsync(context, signingKey, agentId, body, exception.Code);
 
             return;
         }
@@ -94,7 +100,7 @@ internal sealed class OutcomeHandler
             // The size of an outcome is the length of its object as it came (§8).
             if (request.Outcome.Length > (limits?.OutcomeLimit ?? _options.OutcomeSizeLimit))
             {
-                await WriteRefusalAsync(context, agentId, body, OutpostProtocolCodes.ResultTooLarge);
+                await WriteRefusalAsync(context, signingKey, agentId, body, OutpostProtocolCodes.ResultTooLarge);
 
                 return;
             }
@@ -107,7 +113,7 @@ internal sealed class OutcomeHandler
             }
             catch (OutpostProtocolException exception)
             {
-                await WriteRefusalAsync(context, agentId, body, exception.Code);
+                await WriteRefusalAsync(context, signingKey, agentId, body, exception.Code);
 
                 return;
             }
@@ -130,7 +136,7 @@ internal sealed class OutcomeHandler
 
         await AgentAnswers.WriteSignedAsync(
             context,
-            _signingKey,
+            signingKey,
             OutpostRequestKindEnum.Outcome,
             agentId,
             StatusCodes.Status200OK,
@@ -138,11 +144,16 @@ internal sealed class OutcomeHandler
             answer);
     }
 
-    private async Task WriteRefusalAsync(HttpContext context, Guid agentId, byte[] body, string code)
+    private async Task WriteRefusalAsync(
+        HttpContext context,
+        ServerSigningKey signingKey,
+        Guid agentId,
+        byte[] body,
+        string code)
     {
         await AgentAnswers.WriteRefusalAsync(
             context,
-            _signingKey,
+            signingKey,
             OutpostRequestKindEnum.Outcome,
             agentId,
             body,

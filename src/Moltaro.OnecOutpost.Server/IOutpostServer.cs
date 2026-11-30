@@ -15,8 +15,10 @@ namespace Moltaro.OnecOutpost.Server;
 /// Every member may be called from any thread at any time. An argument error, and
 /// <see cref="InvalidOperationException"/> for a misuse, are thrown by the call itself, before anything happens. A
 /// failure of the operation is reported by the returned task; a failure of the store or of the signals is an exception
-/// of the task, never an outcome. A token that is already cancelled when a method is called gives a cancelled task, and
-/// the method changes nothing.
+/// of the task, never an outcome. So is a failure to obtain the signing key from an
+/// <see cref="IOutpostSigningKeySource"/>, which <see cref="CreatePairingTokenAsync"/>, and a
+/// <see cref="ReadAsync"/> or <see cref="WriteAsync"/> that creates a command, may meet, as each of them says. A
+/// token that is already cancelled when a method is called gives a cancelled task, and the method changes nothing.
 /// </para>
 /// <para>
 /// A name that a member takes follows its rule: <see langword="null"/> gives <see cref="ArgumentNullException"/>, and
@@ -54,6 +56,12 @@ public interface IOutpostServer
     /// <para>
     /// The token is a credential: whoever holds it in time can pair an agent of their own.
     /// </para>
+    /// <para>
+    /// The token carries the fingerprint of the signing key. When the key comes from an
+    /// <see cref="IOutpostSigningKeySource"/> and is not obtained yet, the call obtains it first: an exception of the
+    /// source, a cancellation included, fails the task as it is, and <see langword="null"/> or a text that breaks the
+    /// rule fails it with <see cref="InvalidOperationException"/>. Nothing is stored then.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// Thrown by the call: <paramref name="agentName"/> is <see langword="null"/>.
@@ -63,6 +71,11 @@ public interface IOutpostServer
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// Reported by the task: <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Reported by the task: the signing key comes from an <see cref="IOutpostSigningKeySource"/>, is not obtained yet,
+    /// and the source gave <see langword="null"/> or a text that breaks the rule of
+    /// <see cref="OutpostServerOptions.SigningKeyPem"/>. The message never contains the text.
     /// </exception>
     Task<OutpostPairingToken> CreatePairingTokenAsync(string agentName, CancellationToken cancellationToken = default);
 
@@ -174,6 +187,13 @@ public interface IOutpostServer
     /// <see cref="OutpostOutcomeKindEnum.Expired"/>; nothing is delivered later.
     /// </para>
     /// <para>
+    /// When the signing key comes from an <see cref="IOutpostSigningKeySource"/> and is not obtained yet, a call that
+    /// creates a command obtains it first: an exception of the source, a cancellation included, fails the task as it
+    /// is, and <see langword="null"/> or a text that breaks the rule fails it with
+    /// <see cref="InvalidOperationException"/>. No command is created then. A call that follows the command of its
+    /// caller key needs no key.
+    /// </para>
+    /// <para>
     /// A cancelled call ends with <see cref="OperationCanceledException"/> and leaves the command running. An exception
     /// of the task, a cancellation included, does not mean that the command did not run. Repeating the call with the
     /// same caller key follows the first command while it holds that key.
@@ -197,8 +217,11 @@ public interface IOutpostServer
     /// Reported by the task: <paramref name="cancellationToken"/> was cancelled.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// Reported by the task if the command this call created disappears during the wait, or if a command disappears
-    /// during the wait after the call checks the caller key again.
+    /// Reported by the task in two cases. The signing key comes from an <see cref="IOutpostSigningKeySource"/>, is not
+    /// obtained yet, and the source gave <see langword="null"/> or a text that breaks the rule of
+    /// <see cref="OutpostServerOptions.SigningKeyPem"/>, whose message never contains the text; no command was created.
+    /// Or the command this call created disappears during the wait, or a command disappears during the wait after the
+    /// call checks the caller key again.
     /// </exception>
     Task<OutpostOutcome> ReadAsync(OutpostReadRequest request, CancellationToken cancellationToken = default);
 
@@ -245,6 +268,13 @@ public interface IOutpostServer
     /// <see cref="OutpostOutcomeKindEnum.Failed"/> after the agent reported it.
     /// </para>
     /// <para>
+    /// When the signing key comes from an <see cref="IOutpostSigningKeySource"/> and is not obtained yet, a call that
+    /// creates a command obtains it first: an exception of the source, a cancellation included, fails the task as it
+    /// is, and <see langword="null"/> or a text that breaks the rule fails it with
+    /// <see cref="InvalidOperationException"/>. No command is created then. A call that follows the command of its
+    /// caller key needs no key.
+    /// </para>
+    /// <para>
     /// A cancelled call ends with <see cref="OperationCanceledException"/> and leaves the command running. An exception
     /// of the task, a cancellation included, does not mean that the command did not run. Repeating the call with the
     /// same caller key follows the first command while it holds that key. A new key could run the Write twice.
@@ -269,8 +299,11 @@ public interface IOutpostServer
     /// Reported by the task: <paramref name="cancellationToken"/> was cancelled.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// Reported by the task if the command this call created disappears during the wait, or if a command disappears
-    /// during the wait after the call checks the caller key again.
+    /// Reported by the task in two cases. The signing key comes from an <see cref="IOutpostSigningKeySource"/>, is not
+    /// obtained yet, and the source gave <see langword="null"/> or a text that breaks the rule of
+    /// <see cref="OutpostServerOptions.SigningKeyPem"/>, whose message never contains the text; no command was created.
+    /// Or the command this call created disappears during the wait, or a command disappears during the wait after the
+    /// call checks the caller key again.
     /// </exception>
     Task<OutpostOutcome> WriteAsync(OutpostWriteRequest request, CancellationToken cancellationToken = default);
 }

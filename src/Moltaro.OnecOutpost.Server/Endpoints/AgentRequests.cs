@@ -9,9 +9,9 @@ using Moltaro.OnecOutpost.Server.Store;
 namespace Moltaro.OnecOutpost.Server.Endpoints;
 
 // The checks of §9 of docs/protocol.md that the endpoints make before they read the body of a request, and the reading
-// of the body. The version of the path, the first check, is the routing's. A check that fails answers with its bare
-// status and gives false or null, and the handler then returns: the first check that fails decides the answer, and no
-// body of a poll or an outcome is read before its agent is known to have a key.
+// of the body. The version of the path, the first check, is made by OutpostAgentRequests before a handler is called. A
+// check that fails answers with its bare status and gives false or null, and the handler then returns: the first check
+// that fails decides the answer, and no body of a poll or an outcome is read before its agent is known to have a key.
 internal static class AgentRequests
 {
     // Check 2, the headers of §4: Content-Type, Outpost-Agent and Outpost-Signature, each once and in its form, and no

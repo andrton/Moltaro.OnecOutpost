@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using Moltaro.OnecOutpost.Protocol;
+using Moltaro.OnecOutpost.Server.Signing;
 
 namespace Moltaro.OnecOutpost.Server;
 
@@ -44,7 +44,8 @@ public sealed class OutpostServerOptions
     public string Schema { get; set; } = "outpost";
 
     /// <summary>
-    /// The server's signing key: the PKCS#8 PEM, not encrypted, of an ECDSA P-256 private key. Required.
+    /// The server's signing key, for an application that has it at registration: the PKCS#8 PEM, not encrypted, of an
+    /// ECDSA P-256 private key. <see langword="null"/> by default.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -53,9 +54,20 @@ public sealed class OutpostServerOptions
     /// <c>ECDsa.Create(ECCurve.NamedCurves.nistP256).ExportPkcs8PrivateKeyPem()</c>.
     /// </para>
     /// <para>
-    /// The text is exactly one PEM block, labelled <c>PRIVATE KEY</c>, with nothing but white space before or after
-    /// it. Any other text, a second block included, gives <see cref="ArgumentException"/>, whose message never
-    /// contains the key. Every node uses the same key. A new key takes a new pairing of every agent.
+    /// Exactly one of this option and an <see cref="IOutpostSigningKeySource"/> registered in the container gives the
+    /// key. An application that obtains the key only at runtime leaves this option <see langword="null"/> and registers
+    /// a source. Registration passes with this option <see langword="null"/>; resolving the server, as
+    /// <see cref="IOutpostServer"/>, as <see cref="OutpostAgentRequests"/> or through
+    /// <see cref="OutpostEndpointRouteBuilderExtensions.MapOutpostAgents"/>, then gives
+    /// <see cref="InvalidOperationException"/> when no source is registered. When this option is set and a source is
+    /// registered too, resolving the server gives <see cref="InvalidOperationException"/> that says only one of the two
+    /// may be given.
+    /// </para>
+    /// <para>
+    /// When set, the text is exactly one PEM block, labelled <c>PRIVATE KEY</c>, with nothing but white space before or
+    /// after it. <see cref="OutpostServiceCollectionExtensions.AddOutpostServer"/> checks it and builds the key at
+    /// registration: any other text, a second block included, gives <see cref="ArgumentException"/>, whose message
+    /// never contains the key. Every node uses the same key. A new key takes a new pairing of every agent.
     /// </para>
     /// </remarks>
     public string? SigningKeyPem { get; set; }
@@ -244,11 +256,13 @@ public sealed class OutpostServerOptions
 
         ServerNames.CheckSchema(Schema, nameof(Schema));
 
-        // The message never contains the value: it is a secret.
-        if (SigningKeyPem is null || !IsSigningKey(SigningKeyPem))
+        // A null key passes: an IOutpostSigningKeySource that the application may register after this call gives it
+        // then, and resolving the server refuses a container in which neither of the two, or both, give it. The message
+        // never contains the value: it is a secret.
+        if (SigningKeyPem is not null && !ServerSigningKey.IsSigningKey(SigningKeyPem))
         {
             throw new ArgumentException(
-                "The signing key is required, as exactly one PEM block, the PKCS#8 PEM, not encrypted, of an ECDSA P-256 private key, with nothing but white space around it.",
+                "The signing key, when it is given, is exactly one PEM block, the PKCS#8 PEM, not encrypted, of an ECDSA P-256 private key, with nothing but white space around it.",
                 nameof(SigningKeyPem));
         }
 
@@ -289,43 +303,5 @@ public sealed class OutpostServerOptions
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(value, minimum, paramName);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, maximum, paramName);
-    }
-
-    // True when the text is one PEM block with only white space around it, labelled PRIVATE KEY, which is PKCS#8 and
-    // not encrypted, and its key is an ECDSA key on the named curve P-256. Nothing else may be in the text, so that the
-    // import of the key reads exactly what this check accepted.
-    private static bool IsSigningKey(string pem)
-    {
-        if (!PemEncoding.TryFind(pem, out PemFields fields)
-            || !pem.AsSpan(fields.Label).SequenceEqual("PRIVATE KEY")
-            || !pem.AsSpan(..fields.Location.Start).IsWhiteSpace()
-            || !pem.AsSpan(fields.Location.End..).IsWhiteSpace())
-        {
-            return false;
-        }
-
-        // TryFind has checked the base64, so the decoding cannot fail.
-        byte[] pkcs8 = Convert.FromBase64String(pem[fields.Base64Data]);
-
-        using ECDsa key = ECDsa.Create();
-
-        try
-        {
-            key.ImportPkcs8PrivateKey(pkcs8, out int bytesRead);
-
-            if (bytesRead != pkcs8.Length)
-            {
-                return false;
-            }
-        }
-        catch (CryptographicException)
-        {
-            // Not an ECDSA key, or not a well-formed one.
-            return false;
-        }
-
-        ECCurve curve = key.ExportParameters(includePrivateParameters: false).Curve;
-
-        return curve.IsNamed && curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value;
     }
 }

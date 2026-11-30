@@ -38,18 +38,19 @@ internal sealed class OutpostServer : IOutpostServer
 
     private readonly OutpostStore _store;
 
-    private readonly ServerSigningKey _signingKey;
+    // The signing key, which a pairing token and a new command take from it before they change the store.
+    private readonly SigningKeyHolder _signingKeys;
 
     internal OutpostServer(
         OutpostServerOptions options,
         ISignals signals,
         OutpostStore store,
-        ServerSigningKey signingKey)
+        SigningKeyHolder signingKeys)
     {
         _options = options;
         _signals = signals;
         _store = store;
-        _signingKey = signingKey;
+        _signingKeys = signingKeys;
     }
 
     public Task<OutpostPairingToken> CreatePairingTokenAsync(string agentName, CancellationToken cancellationToken)
@@ -138,6 +139,9 @@ internal sealed class OutpostServer : IOutpostServer
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The key comes first, so that a key that cannot be obtained fails the call before the store changes.
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(cancellationToken);
+
         Guid agentId = Guid.NewGuid();
         byte[] secret = RandomNumberGenerator.GetBytes(PairingSecretLength);
 
@@ -148,7 +152,7 @@ internal sealed class OutpostServer : IOutpostServer
 
         await _store.CreatePairingTokenAsync(agentId, agentName, secret, expiresAt, cancellationToken);
 
-        string token = new OutpostPairingTokenText(agentId, secret, _signingKey.Fingerprint).Write();
+        string token = new OutpostPairingTokenText(agentId, secret, signingKey.Fingerprint).Write();
 
         return new OutpostPairingToken(agentId, token, expiresAt);
     }
@@ -304,6 +308,10 @@ internal sealed class OutpostServer : IOutpostServer
     // were signed; or finds the command that holds its base and caller key. Null when the agent is no longer connected
     // or was revoked (rules 6, 13). Times and durations are truncated to the millisecond, as §2 writes them, so that
     // the store judges the command by the values the agent reads.
+    //
+    // The key is taken first, before the command is issued and stored, so that a key that cannot be obtained fails the
+    // call and changes nothing. A call that finds the command of its caller key at once never comes here, and needs no
+    // key.
     private async Task<CommandMatch?> CreateCommandAsync(
         Guid agentId,
         OutpostModeEnum mode,
@@ -313,6 +321,8 @@ internal sealed class OutpostServer : IOutpostServer
         JsonElement parameters,
         CancellationToken cancellationToken)
     {
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(cancellationToken);
+
         DateTimeOffset issued = OutpostForms.ToMilliseconds(_options.TimeProvider.GetUtcNow());
         DateTimeOffset deadline = OutpostForms.ToMilliseconds(issued + _options.TakeTimeout);
         TimeSpan skew = OutpostForms.ToMilliseconds(_options.ClockSkew);
@@ -341,7 +351,7 @@ internal sealed class OutpostServer : IOutpostServer
             Mode = mode,
             CallerKey = callerKey,
             Bytes = bytes,
-            Signature = _signingKey.SignCommand(bytes),
+            Signature = signingKey.SignCommand(bytes),
             Deadline = deadline,
             Skew = skew,
             OutcomeLimit = message.OutcomeLimit,

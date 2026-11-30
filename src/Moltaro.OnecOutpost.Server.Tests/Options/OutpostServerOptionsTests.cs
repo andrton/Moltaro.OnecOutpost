@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
+using Moltaro.OnecOutpost.TestSupport;
 
 namespace Moltaro.OnecOutpost.Server.Tests.Options;
 
@@ -99,12 +100,12 @@ public sealed class OutpostServerOptionsTests
             () => AddServer(options => options.ConnectionString = connectionString));
     }
 
+    // The key may come from an IOutpostSigningKeySource instead, which the application may register after this call:
+    // resolving the server, not registration, refuses a container in which neither of the two gives it.
     [Fact]
-    public void The_signing_key_is_required()
+    public void A_null_signing_key_passes_registration()
     {
-        Assert.Throws<ArgumentException>(
-            nameof(OutpostServerOptions.SigningKeyPem),
-            () => AddServer(options => options.SigningKeyPem = null));
+        AddServer(options => options.SigningKeyPem = null);
     }
 
     [Fact]

@@ -15,7 +15,13 @@ namespace Moltaro.OnecOutpost.Server.Endpoints;
 // poll, answering a signature that does not verify or a body that breaks its rules with the signed refusal of §9. The
 // store then decides: an agent that is not paired gets the bare 403, an older poll its signed answer at once, and the
 // newest poll is held. While it is held it takes the commands that are due for its free modes, and answers at once
-// with what it took; otherwise its hold ends when its time is up, when the agent goes away or when the node stops.
+// with what it took; otherwise its hold ends when its time is up, when the agent goes away or, when the container has
+// the IHostApplicationLifetime of the application, when the node stops. Without one, a node that stops holds its polls
+// until their hold ends or the web server aborts them.
+//
+// The signing key is taken once the agent is found paired and not revoked, and before the body is read, so before
+// the poll is recorded or any answer, a signed refusal included, is signed: a key that cannot be obtained fails the
+// request and changes nothing.
 //
 // Nodes share nothing in memory (principle 6). A held poll is woken through the signals, on the key of its agent, and
 // then takes from the store, which alone tells it that a command is due, that a newer poll replaced it or that its
@@ -24,24 +30,26 @@ internal sealed class PollHandler
 {
     private readonly OutpostStore _store;
 
-    private readonly ServerSigningKey _signingKey;
+    private readonly SigningKeyHolder _signingKeys;
 
     private readonly ISignals _signals;
 
     // The validated copy that AddOutpostServer keeps; nothing changes it.
     private readonly OutpostServerOptions _options;
 
-    private readonly IHostApplicationLifetime _lifetime;
+    // The lifetime of the application, or null in a container that has none, such as one a module builds apart from
+    // its host.
+    private readonly IHostApplicationLifetime? _lifetime;
 
     public PollHandler(
         OutpostStore store,
-        ServerSigningKey signingKey,
+        SigningKeyHolder signingKeys,
         ISignals signals,
         OutpostServerOptions options,
-        IHostApplicationLifetime lifetime)
+        IHostApplicationLifetime? lifetime)
     {
         _store = store;
-        _signingKey = signingKey;
+        _signingKeys = signingKeys;
         _signals = signals;
         _options = options;
         _lifetime = lifetime;
@@ -61,6 +69,8 @@ internal sealed class PollHandler
         {
             return;
         }
+
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(context.RequestAborted);
 
         byte[]? body = await AgentRequests.ReadBodyAsync(context);
 
@@ -82,7 +92,7 @@ internal sealed class PollHandler
         {
             await AgentAnswers.WriteRefusalAsync(
                 context,
-                _signingKey,
+                signingKey,
                 OutpostRequestKindEnum.Poll,
                 agentId,
                 body,
@@ -113,7 +123,7 @@ internal sealed class PollHandler
         // once and changed nothing (rule 10): neither made a command Expired.
         if (record.State.Revoked || record.State.Newest is not null)
         {
-            await WriteAnswerAsync(context, agentId, body, record.State, []);
+            await WriteAnswerAsync(context, signingKey, agentId, body, record.State, []);
 
             return;
         }
@@ -139,7 +149,7 @@ internal sealed class PollHandler
 
         if (take is not null)
         {
-            await WriteAnswerAsync(context, agentId, body, take.State, take.Commands);
+            await WriteAnswerAsync(context, signingKey, agentId, body, take.State, take.Commands);
 
             return;
         }
@@ -153,13 +163,13 @@ internal sealed class PollHandler
         // A poll that a newer one replaced, or whose agent was revoked, while it was held learns it here.
         PollState state = await _store.ReadPollStateAsync(agentId, poll.Number, context.RequestAborted);
 
-        await WriteAnswerAsync(context, agentId, body, state, []);
+        await WriteAnswerAsync(context, signingKey, agentId, body, state, []);
     }
 
     // Passes and waits until a pass decides the answer or the hold ends: its time is up, the request is aborted or the
-    // node stops, whichever comes first. A pass is a take. It decides the answer when it took anything, since a poll
-    // that takes answers and so takes once, or when it found the agent revoked or the poll replaced. Null when the hold
-    // ended without such a pass.
+    // node stops, whichever comes first; the stop of the node only when the container has the lifetime of the
+    // application. A pass is a take. It decides the answer when it took anything, since a poll that takes answers and so
+    // takes once, or when it found the agent revoked or the poll replaced. Null when the hold ended without such a pass.
     private async Task<PollTake?> HoldAsync(
         HttpContext context,
         Guid agentId,
@@ -168,10 +178,13 @@ internal sealed class PollHandler
         ISignalSubscription wakes,
         CancellationToken holdEnds)
     {
+        // Without a lifetime, the stop of the node is a token that never ends the hold.
+        CancellationToken stopping = _lifetime?.ApplicationStopping ?? CancellationToken.None;
+
         using CancellationTokenSource held = CancellationTokenSource.CreateLinkedTokenSource(
             holdEnds,
             context.RequestAborted,
-            _lifetime.ApplicationStopping);
+            stopping);
 
         while (!held.IsCancellationRequested)
         {
@@ -199,6 +212,7 @@ internal sealed class PollHandler
     // commands given.
     private async Task WriteAnswerAsync(
         HttpContext context,
+        ServerSigningKey signingKey,
         Guid agentId,
         byte[] requestBody,
         PollState state,
@@ -213,7 +227,7 @@ internal sealed class PollHandler
 
         await AgentAnswers.WriteSignedAsync(
             context,
-            _signingKey,
+            signingKey,
             OutpostRequestKindEnum.Poll,
             agentId,
             StatusCodes.Status200OK,

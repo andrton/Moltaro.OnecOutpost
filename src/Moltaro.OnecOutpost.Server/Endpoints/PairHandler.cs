@@ -12,19 +12,23 @@ namespace Moltaro.OnecOutpost.Server.Endpoints;
 // failure gets the same bare 403, so that a refusal tells nothing of what failed: a body that breaks §2 or is not signed
 // with the key it carries, a token that is unknown, used, expired or whose agent is not pending, a wrong proof, and a
 // redemption that lost the race for the token. The 200 is signed, and repeats the key the store registered.
+//
+// The signing key is taken once the token's secret is found and the proof is checked, so that only a request that holds
+// a valid token makes the server call a key source, and before the token is redeemed: a key that cannot be obtained
+// fails the request and leaves the token as it was.
 internal sealed class PairHandler
 {
     private readonly OutpostStore _store;
 
-    private readonly ServerSigningKey _signingKey;
+    private readonly SigningKeyHolder _signingKeys;
 
     // The validated copy that AddOutpostServer keeps; nothing changes it.
     private readonly OutpostServerOptions _options;
 
-    public PairHandler(OutpostStore store, ServerSigningKey signingKey, OutpostServerOptions options)
+    public PairHandler(OutpostStore store, SigningKeyHolder signingKeys, OutpostServerOptions options)
     {
         _store = store;
-        _signingKey = signingKey;
+        _signingKeys = signingKeys;
         _options = options;
     }
 
@@ -67,6 +71,8 @@ internal sealed class PairHandler
             return;
         }
 
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(context.RequestAborted);
+
         // The token works once: of two pairings that passed the checks above, only one redeems it.
         if (!await _store.RedeemPairingTokenAsync(agentId, request.Key, context.RequestAborted))
         {
@@ -79,13 +85,13 @@ internal sealed class PairHandler
             _options.TimeProvider.GetUtcNow(),
             agentId,
             request.Key,
-            _signingKey.PublicKey,
+            signingKey.PublicKey,
             _options.PollTimeout,
             _options.LeaseGrace);
 
         await AgentAnswers.WriteSignedAsync(
             context,
-            _signingKey,
+            signingKey,
             OutpostRequestKindEnum.Pair,
             agentId,
             StatusCodes.Status200OK,

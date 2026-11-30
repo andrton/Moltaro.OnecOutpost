@@ -160,4 +160,61 @@ public sealed class HoldTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.False(ended.AnswerStarted);
         Assert.Equal(recorded.Lines, (await server.Schema.TakeSnapshotAsync(cancellationToken)).Lines);
     }
+
+    // A module of the application holds the server in a container of its own, without an IHostApplicationLifetime, so
+    // the stop of the application does not end the hold. The hold ends after the application has begun to stop, and the
+    // stop waits for the poll: the poll gets the ordinary answer at the end of its hold, and then the stop completes.
+    [Fact]
+    public async Task Without_an_application_lifetime_a_held_poll_is_answered_when_its_hold_ends_while_the_application_stops()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using LoopbackServer server = await LoopbackServer.StartInModuleAsync(
+            postgres,
+            "hold_without_lifetime_stopping",
+            new TestKeySource(),
+            cancellationToken);
+        using TestAgent agent = await server.PairAgentAsync(cancellationToken);
+        TimeSpan hold = server.Options.PollTimeout;
+        OutpostPollRequest poll = agent.NextPoll(hold, [ReadOnly("accounting")]);
+        DateTimeOffset start = server.Clock.GetUtcNow();
+
+        Task<AgentAnswer> answer = agent.PollAsync(poll, cancellationToken);
+        await server.WaitForTimerAsync(start + hold, cancellationToken);
+        Task stopping = server.StopAsync(cancellationToken);
+        await server.WaitForStoppingAsync(cancellationToken);
+        server.Clock.Advance(hold);
+
+        OutpostPollAnswer read = agent.ReadPollAnswer(poll, await answer);
+        await stopping;
+
+        Assert.Null(read.Newest);
+        Assert.Empty(read.Commands);
+        Assert.Equal(start + hold, read.Time);
+        Assert.Equal<string>(["accounting"], read.Held);
+    }
+
+    // The same module: the hold ends when the client goes away.
+    [Fact]
+    public async Task Without_an_application_lifetime_an_aborted_poll_gets_no_answer_written()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using LoopbackServer server = await LoopbackServer.StartInModuleAsync(
+            postgres,
+            "hold_without_lifetime_aborted",
+            new TestKeySource(),
+            cancellationToken);
+        using TestAgent agent = await server.PairAgentAsync(cancellationToken);
+        TimeSpan hold = server.Options.PollTimeout;
+        using CancellationTokenSource abort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        DateTimeOffset start = server.Clock.GetUtcNow();
+
+        Task<AgentAnswer> answer = agent.PollAsync(agent.NextPoll(hold, [ReadOnly("accounting")]), abort.Token);
+        await server.WaitForTimerAsync(start + hold, cancellationToken);
+        abort.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => answer);
+        EndedRequest ended = await server.WaitForEndedRequestAsync("poll", cancellationToken);
+
+        Assert.False(ended.AnswerStarted);
+    }
 }
