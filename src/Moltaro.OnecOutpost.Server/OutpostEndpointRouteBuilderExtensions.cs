@@ -66,11 +66,12 @@ public static class OutpostEndpointRouteBuilderExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         ServerNames.CheckEndpointPrefix(prefix, nameof(prefix));
 
-        IServiceProvider services = endpoints.ServiceProvider;
+        // Null without AddOutpostServer. Resolving it resolves the server's parts, so a container without an ISignals,
+        // or in which not exactly one of SigningKeyPem and an IOutpostSigningKeySource gives the signing key, is refused
+        // here, at mapping. A source is resolved, never called.
+        OutpostAgentRequests? requests = endpoints.ServiceProvider.GetService<OutpostAgentRequests>();
 
-        // Without AddOutpostServer there is no server and no handler. Resolving the server also refuses a container
-        // without an ISignals, which the server needs.
-        if (services.GetService<OutpostServer>() is null)
+        if (requests is null)
         {
             throw new InvalidOperationException(
                 "MapOutpostAgents needs AddOutpostServer on the services of the application.");
@@ -82,25 +83,22 @@ public static class OutpostEndpointRouteBuilderExtensions
         group.AllowAnonymous();
         group.DisableRequestTimeout();
 
-        // Each handler takes the HttpContext alone, so that nothing binds the body before the checks of §9 of
-        // docs/protocol.md.
-        RequestDelegate pair = services.GetRequiredService<PairHandler>().HandleAsync;
-        RequestDelegate poll = services.GetRequiredService<PollHandler>().HandleAsync;
-        RequestDelegate outcome = services.GetRequiredService<OutcomeHandler>().HandleAsync;
-        RequestDelegate unsupportedVersion = AgentAnswers.WriteUnsupportedVersionAsync;
-
-        group.MapPost($"{OtherVersionConstraint.ServedVersion}/pair", pair);
-        group.MapPost($"{OtherVersionConstraint.ServedVersion}/poll", poll);
-        group.MapPost($"{OtherVersionConstraint.ServedVersion}/outcome", outcome);
-
-        // Every other version gets the answer of §9 rather than a routing 404. The constraint never matches the served
-        // version, so a path under it that names no request stays the application's.
-        RoutePattern otherVersion = RoutePatternFactory.Parse(
+        // One route for every request of the protocol, answered by OutpostAgentRequests, the one owner of the dispatch.
+        // Its constraint matches exactly the paths that HandleAsync answers as the protocol, so every other version gets
+        // the answer of §9 of docs/protocol.md rather than a routing 404, and a path under v1 that names no request
+        // stays the application's. The delegate takes the HttpContext alone, so that nothing binds the body before the
+        // checks of §9; a matched route has both values, as the text of its segments.
+        RoutePattern pattern = RoutePatternFactory.Parse(
             "{version}/{request}",
             defaults: null,
-            parameterPolicies: new RouteValueDictionary { ["version"] = new OtherVersionConstraint() });
+            parameterPolicies: new RouteValueDictionary { ["request"] = new ProtocolPathConstraint() });
 
-        group.Map(otherVersion, unsupportedVersion).WithMetadata(new HttpMethodMetadata([HttpMethods.Post]));
+        RequestDelegate handle = context => requests.HandleAsync(
+            context,
+            (string)context.GetRouteValue("version")!,
+            (string)context.GetRouteValue("request")!);
+
+        group.Map(pattern, handle).WithMetadata(new HttpMethodMetadata([HttpMethods.Post]));
 
         return group;
     }

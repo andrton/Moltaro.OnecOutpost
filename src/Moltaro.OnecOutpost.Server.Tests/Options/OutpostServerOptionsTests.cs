@@ -102,7 +102,7 @@ public sealed class OutpostServerOptionsTests
 
     // The key may come from an IOutpostSigningKeySource instead, which the application may register after this call:
     // resolving the server, not registration, refuses a container in which neither of the two gives it.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public void A_null_signing_key_passes_registration()
     {
         AddServer(options => options.SigningKeyPem = null);

@@ -4,7 +4,8 @@ using Moltaro.OnecOutpost.Protocol.Signing;
 
 namespace Moltaro.OnecOutpost.Server.Signing;
 
-// The server's signing key, made once by AddOutpostServer from the PEM that the options validated. It keeps the private
+// The server's signing key, made from a PEM that IsSigningKey accepted: by AddOutpostServer at registration from
+// SigningKeyPem, or by SigningKeyHolder from the text of the application's IOutpostSigningKeySource. It keeps the private
 // key as PKCS#8 bytes, which never leave the server (principle 9), and signs the answers to the agents and the commands
 // (§3 of docs/protocol.md).
 //
@@ -29,6 +30,45 @@ internal sealed class ServerSigningKey
 
     // The fingerprint of the public key (§2), which every pairing token carries.
     public string Fingerprint { get; }
+
+    // The rule of the text of a signing key, the one check of both SigningKeyPem and the text of a key source: true when
+    // the text is one PEM block with only white space around it, labelled PRIVATE KEY, which is PKCS#8 and not
+    // encrypted, and its key is an ECDSA key on the named curve P-256. Nothing else may be in the text, so that the
+    // import of the key reads exactly what this check accepted.
+    public static bool IsSigningKey(string pem)
+    {
+        if (!PemEncoding.TryFind(pem, out PemFields fields)
+            || !pem.AsSpan(fields.Label).SequenceEqual("PRIVATE KEY")
+            || !pem.AsSpan(..fields.Location.Start).IsWhiteSpace()
+            || !pem.AsSpan(fields.Location.End..).IsWhiteSpace())
+        {
+            return false;
+        }
+
+        // TryFind has checked the base64, so the decoding cannot fail.
+        byte[] pkcs8 = Convert.FromBase64String(pem[fields.Base64Data]);
+
+        using ECDsa key = ECDsa.Create();
+
+        try
+        {
+            key.ImportPkcs8PrivateKey(pkcs8, out int bytesRead);
+
+            if (bytesRead != pkcs8.Length)
+            {
+                return false;
+            }
+        }
+        catch (CryptographicException)
+        {
+            // Not an ECDSA key, or not a well-formed one.
+            return false;
+        }
+
+        ECCurve curve = key.ExportParameters(includePrivateParameters: false).Curve;
+
+        return curve.IsNamed && curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value;
+    }
 
     // Signs an answer over its signing input of §3, so that it fits only the one request it answers.
     public byte[] SignAnswer(

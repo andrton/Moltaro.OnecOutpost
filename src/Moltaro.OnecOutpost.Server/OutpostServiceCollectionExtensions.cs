@@ -103,34 +103,43 @@ public static class OutpostServiceCollectionExtensions
         OutpostServerOptions validated = options.Copy();
         validated.Validate();
 
-        // Made once, here, from the validated values; Validate has checked that neither is null. Every part of the
-        // server below takes them from the container.
+        // The store, made once, here, from the validated values; Validate has checked that the connection string is not
+        // null. Every part of the server below takes it from the container.
         services.AddSingleton(new OutpostStore(validated.ConnectionString!, validated.Schema, validated.TimeProvider));
-        services.AddSingleton(new ServerSigningKey(validated.SigningKeyPem!));
+
+        // A key given in the options is built here, at registration, from the text that Validate checked. Without one,
+        // the key comes from a source that the application may register after this call, so the holder of the key is
+        // made when the server is resolved, and every part of the server below takes the key from it.
+        ServerSigningKey? signingKey = validated.SigningKeyPem is null
+            ? null
+            : new ServerSigningKey(validated.SigningKeyPem);
+
+        services.AddSingleton(provider => GetSigningKeyHolder(provider, signingKey));
 
         services.AddSingleton(provider => new OutpostServer(
             validated,
             GetSignals(provider),
             provider.GetRequiredService<OutpostStore>(),
-            provider.GetRequiredService<ServerSigningKey>()));
+            provider.GetRequiredService<SigningKeyHolder>()));
 
         services.AddSingleton<IOutpostServer>(provider => provider.GetRequiredService<OutpostServer>());
 
         services.AddSingleton(provider => new PairHandler(
             provider.GetRequiredService<OutpostStore>(),
-            provider.GetRequiredService<ServerSigningKey>(),
+            provider.GetRequiredService<SigningKeyHolder>(),
             validated));
 
+        // A container built apart from any host, such as one of a module of the application, has no lifetime.
         services.AddSingleton(provider => new PollHandler(
             provider.GetRequiredService<OutpostStore>(),
-            provider.GetRequiredService<ServerSigningKey>(),
+            provider.GetRequiredService<SigningKeyHolder>(),
             GetSignals(provider),
             validated,
-            provider.GetRequiredService<IHostApplicationLifetime>()));
+            provider.GetService<IHostApplicationLifetime>()));
 
         services.AddSingleton(provider => new OutcomeHandler(
             provider.GetRequiredService<OutpostStore>(),
-            provider.GetRequiredService<ServerSigningKey>(),
+            provider.GetRequiredService<SigningKeyHolder>(),
             GetSignals(provider),
             validated));
 
@@ -160,5 +169,31 @@ public static class OutpostServiceCollectionExtensions
         }
 
         return signals;
+    }
+
+    // The holder of the key from exactly one of the key built from SigningKeyPem and an IOutpostSigningKeySource of the
+    // container, which is resolved here, with the server, and not called.
+    private static SigningKeyHolder GetSigningKeyHolder(IServiceProvider provider, ServerSigningKey? signingKey)
+    {
+        IOutpostSigningKeySource? source = provider.GetService<IOutpostSigningKeySource>();
+
+        if (signingKey is not null && source is not null)
+        {
+            throw new InvalidOperationException(
+                "The Outpost server takes its signing key from SigningKeyPem in its options or from an IOutpostSigningKeySource in the container, and only one of the two may be given; both are.");
+        }
+
+        if (signingKey is not null)
+        {
+            return new SigningKeyHolder(signingKey);
+        }
+
+        if (source is null)
+        {
+            throw new InvalidOperationException(
+                "The Outpost server needs its signing key from SigningKeyPem in its options or from an IOutpostSigningKeySource in the container, and neither gives it.");
+        }
+
+        return new SigningKeyHolder(source);
     }
 }

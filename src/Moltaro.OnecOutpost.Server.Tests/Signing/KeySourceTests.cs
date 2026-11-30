@@ -17,7 +17,7 @@ public sealed class KeySourceTests(PostgreSqlFixture postgres) : IClassFixture<P
 {
     // The node maps its endpoints before it starts. The purge runs once when the host starts, and arms the delay of its
     // next round once that round has ended.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task Starting_the_node_and_mapping_its_endpoints_do_not_call_the_key_source()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -35,7 +35,7 @@ public sealed class KeySourceTests(PostgreSqlFixture postgres) : IClassFixture<P
 
     // The pairing needs the key a second time. The agent pins the server key of the answer, whose fingerprint has to be
     // the token's.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task The_first_need_calls_the_key_source_and_its_key_is_kept_for_the_token_and_the_pairing()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -60,7 +60,7 @@ public sealed class KeySourceTests(PostgreSqlFixture postgres) : IClassFixture<P
     }
 
     // The vault that the source asks cannot be reached, and then can.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_key_source_that_throws_fails_the_creation_of_a_token_with_its_exception_and_changes_nothing_until_it_works()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -90,7 +90,7 @@ public sealed class KeySourceTests(PostgreSqlFixture postgres) : IClassFixture<P
     // The node made the token and started again before the agent paired, so the pairing is the first need of the new
     // start. The request fails with the exception of the source, which the web host answers, with a 500 by default, and
     // which the agent takes as a lost answer.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_key_source_that_fails_during_a_pairing_fails_the_request_and_the_same_token_pairs_once_it_works()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -121,7 +121,7 @@ public sealed class KeySourceTests(PostgreSqlFixture postgres) : IClassFixture<P
 
     // A key of another curve, and two good keys in one text: the rule takes exactly one block of a P-256 key. Each is a
     // secret even when it is the wrong text, so no line of it is in the message. Null is no text at all.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("P-384")]
     [InlineData("second block")]
     [InlineData("null")]

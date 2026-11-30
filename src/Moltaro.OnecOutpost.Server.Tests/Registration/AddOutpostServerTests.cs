@@ -58,7 +58,7 @@ public sealed class AddOutpostServerTests
     }
 
     // A container built apart from any host, as a module of an application builds one, has no IHostApplicationLifetime.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_container_without_an_application_lifetime_resolves_the_server_and_the_agent_requests()
     {
         await using ServiceProvider services = ServerSetup.Create();
@@ -68,7 +68,7 @@ public sealed class AddOutpostServerTests
     }
 
     // Registration lets a null key pass, since a source may be registered after it; resolving the server finds none.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [MemberData(nameof(ServerServices))]
     public async Task Resolving_the_server_with_neither_a_signing_key_nor_a_key_source_is_refused_with_a_message_that_names_both(
         Type service)
@@ -83,7 +83,7 @@ public sealed class AddOutpostServerTests
     }
 
     // Only one of the two may give the key; the source is registered after the server.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [MemberData(nameof(ServerServices))]
     public async Task Resolving_the_server_with_both_a_signing_key_and_a_key_source_is_refused_with_a_message_that_names_both(
         Type service)

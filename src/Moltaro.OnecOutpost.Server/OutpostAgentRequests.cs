@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Moltaro.OnecOutpost.Protocol;
 using Moltaro.OnecOutpost.Server.Endpoints;
 
 namespace Moltaro.OnecOutpost.Server;
@@ -53,6 +54,17 @@ namespace Moltaro.OnecOutpost.Server;
 /// </remarks>
 public sealed class OutpostAgentRequests
 {
+    // The version of the paths that this build serves (§1 of docs/protocol.md).
+    private const string ServedVersion = "v1";
+
+    // The requests of the served version, named in a path as OutpostForms writes them (§1).
+    private static readonly OutpostRequestKindEnum[] ServedRequests =
+    [
+        OutpostRequestKindEnum.Pair,
+        OutpostRequestKindEnum.Poll,
+        OutpostRequestKindEnum.Outcome,
+    ];
+
     private readonly PairHandler _pair;
 
     private readonly PollHandler _poll;
@@ -112,6 +124,59 @@ public sealed class OutpostAgentRequests
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(request);
 
-        throw new NotSupportedException("Serving the requests of the agents through OutpostAgentRequests is not implemented yet.");
+        // §9: the version is the first check, whatever the request names.
+        if (!IsServedVersion(version))
+        {
+            return AgentAnswers.WriteUnsupportedVersionAsync(context);
+        }
+
+        if (!TryFindRequest(request, out OutpostRequestKindEnum kind))
+        {
+            AgentAnswers.WriteBare(context, StatusCodes.Status404NotFound);
+
+            return Task.CompletedTask;
+        }
+
+        // Each handler takes the HttpContext alone, so that nothing binds the body before the checks of §9.
+        return kind switch
+        {
+            OutpostRequestKindEnum.Pair => _pair.HandleAsync(context),
+            OutpostRequestKindEnum.Poll => _poll.HandleAsync(context),
+            OutpostRequestKindEnum.Outcome => _outcome.HandleAsync(context),
+            _ => throw new ArgumentOutOfRangeException(nameof(request)),
+        };
+    }
+
+    // Whether HandleAsync answers the path as the protocol: a version other than the served one, whatever the request,
+    // or the served version with one of its requests. The route constraint of MapOutpostAgents asks this, so that the
+    // one route it maps matches exactly these paths and leaves every other path under v1 to the application.
+    internal static bool IsProtocolPath(string version, string request)
+    {
+        return !IsServedVersion(version) || TryFindRequest(request, out _);
+    }
+
+    // Compared without regard to case, as routing compares literal segments.
+    private static bool IsServedVersion(string version)
+    {
+        return string.Equals(version, ServedVersion, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The request of the served version that a name of the path names, compared without regard to case, as routing
+    // compares literal segments. False for a name that is no request of the protocol.
+    private static bool TryFindRequest(string request, out OutpostRequestKindEnum kind)
+    {
+        foreach (OutpostRequestKindEnum served in ServedRequests)
+        {
+            if (string.Equals(request, OutpostForms.WriteRequestKind(served), StringComparison.OrdinalIgnoreCase))
+            {
+                kind = served;
+
+                return true;
+            }
+        }
+
+        kind = default;
+
+        return false;
     }
 }

@@ -164,7 +164,7 @@ public sealed class HoldTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
     // A module of the application holds the server in a container of its own, without an IHostApplicationLifetime, so
     // the stop of the application does not end the hold. The hold ends after the application has begun to stop, and the
     // stop waits for the poll: the poll gets the ordinary answer at the end of its hold, and then the stop completes.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task Without_an_application_lifetime_a_held_poll_is_answered_when_its_hold_ends_while_the_application_stops()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -194,7 +194,7 @@ public sealed class HoldTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
     }
 
     // The same module: the hold ends when the client goes away.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task Without_an_application_lifetime_an_aborted_poll_gets_no_answer_written()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

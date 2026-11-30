@@ -64,7 +64,7 @@ public sealed class MapOutpostAgentsTests
 
     // Mapping resolves the server, so it refuses what resolving the server refuses: a signing key from neither
     // SigningKeyPem nor an IOutpostSigningKeySource, or from both.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("neither")]
     [InlineData("both")]
     public async Task Mapping_with_neither_or_both_of_a_signing_key_and_a_key_source_is_refused_with_a_message_that_names_both(

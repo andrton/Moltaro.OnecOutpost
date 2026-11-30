@@ -19,7 +19,7 @@ namespace Moltaro.OnecOutpost.Server.Tests.Endpoints;
 [Trait("Requires", "PostgreSQL")]
 public sealed class ControllerEndpointTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_controller_with_the_server_from_a_container_of_its_own_serves_a_pairing_a_poll_and_the_outcome_of_a_read()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -43,7 +43,7 @@ public sealed class ControllerEndpointTests(PostgreSqlFixture postgres) : IClass
     }
 
     // The request carries none of the headers of v1: the version is checked first, whatever the name.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("v2/poll")]
     [InlineData("v2/status")]
     public async Task A_version_other_than_v1_gets_the_unsigned_protocol_version_before_the_body_is_read(string request)
@@ -66,7 +66,7 @@ public sealed class ControllerEndpointTests(PostgreSqlFixture postgres) : IClass
         Assert.False(answer.BodySent);
     }
 
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_path_under_v1_that_names_no_request_gets_a_bare_404_before_the_body_is_read()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -87,7 +87,7 @@ public sealed class ControllerEndpointTests(PostgreSqlFixture postgres) : IClass
     // The path names the poll of v1 in letters of another case, as routing would match it. The agent is pending, so it
     // has no key, and its poll gets the bare 401 of §9 before the body is read: neither the 400 of another version nor
     // the 404 of a path that names no request.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task The_version_and_the_name_of_the_request_are_compared_without_regard_to_case()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
