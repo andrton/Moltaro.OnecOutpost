@@ -18,16 +18,25 @@ public static class OutpostServiceCollectionExtensions
     private const string LogCategory = "Moltaro.OnecOutpost.Server";
 
     /// <summary>
-    /// Registers <see cref="IOutpostServer"/> as a singleton, the store, and a hosted service that removes what has
-    /// outlived its retention every <see cref="OutpostServerOptions.PurgeInterval"/>.
+    /// Registers <see cref="IOutpostServer"/> and <see cref="OutpostAgentRequests"/> as singletons, the store, and a
+    /// hosted service that removes what has outlived its retention every
+    /// <see cref="OutpostServerOptions.PurgeInterval"/>.
     /// </summary>
     /// <param name="services">The container to register in.</param>
     /// <param name="configure">Fills the options; it runs once, on a new object, during this call.</param>
     /// <returns><paramref name="services"/>.</returns>
     /// <remarks>
     /// <para>
-    /// The call validates the options as <see cref="OutpostServerOptions"/> says, the signing key included, and keeps a
-    /// copy: a later change of the object given to <paramref name="configure"/> has no effect.
+    /// The call validates the options as <see cref="OutpostServerOptions"/> says, the signing key included when
+    /// <see cref="OutpostServerOptions.SigningKeyPem"/> is set, and keeps a copy: a later change of the object given to
+    /// <paramref name="configure"/> has no effect.
+    /// </para>
+    /// <para>
+    /// The signing key comes from exactly one of <see cref="OutpostServerOptions.SigningKeyPem"/> and an
+    /// <see cref="IOutpostSigningKeySource"/> that the application registers in the same container, before or after
+    /// this call. A key given in the options is built during this call. A source is resolved with the server and called
+    /// only when the server first needs the key, never during this call or when the host starts. Neither of the two, or
+    /// both, give <see cref="InvalidOperationException"/> when the server is resolved, not during this call.
     /// </para>
     /// <para>
     /// The server needs an <see cref="ISignals"/> of Moltaro.Signals in the container, which the application registers,
@@ -40,7 +49,15 @@ public static class OutpostServiceCollectionExtensions
     /// <para>
     /// The store has to exist in <see cref="OutpostServerOptions.Schema"/>: the application applies the migrations with
     /// <see cref="OutpostMigrations"/>. <see cref="OutpostEndpointRouteBuilderExtensions.MapOutpostAgents"/> then maps
-    /// the requests of the agents.
+    /// the requests of the agents; an application that serves them from an endpoint of its own, such as an action of
+    /// an MVC controller, calls <see cref="OutpostAgentRequests"/> from it instead.
+    /// </para>
+    /// <para>
+    /// An <see cref="Microsoft.Extensions.Hosting.IHostApplicationLifetime"/> in the container is optional. When there
+    /// is one, the stop of the application ends every held poll of the node at once, with the ordinary answer. Without
+    /// one, a held poll ends when its hold ends or when its request aborts: a node that stops holds its polls until
+    /// their hold ends, up to <see cref="OutpostServerOptions.PollTimeout"/>, or until the web server aborts them at the
+    /// end of its own shutdown wait.
     /// </para>
     /// <para>
     /// The hosted service purges once when the host starts, and then after every
@@ -62,9 +79,9 @@ public static class OutpostServiceCollectionExtensions
     /// </exception>
     /// <exception cref="ArgumentException">
     /// Thrown by the call: any other value of the options is wrong, such as a required property left
-    /// <see langword="null"/>, a schema or a prefix that breaks its rule, or a signing key that is not exactly one
-    /// PKCS#8 PEM block of an ECDSA P-256 private key. The <see cref="ArgumentException.ParamName"/> is the name of the
-    /// property.
+    /// <see langword="null"/>, a schema or a prefix that breaks its rule, or a signing key that is set and is not
+    /// exactly one PKCS#8 PEM block of an ECDSA P-256 private key. The <see cref="ArgumentException.ParamName"/> is the
+    /// name of the property.
     /// </exception>
     public static IServiceCollection AddOutpostServer(
         this IServiceCollection services,
@@ -116,6 +133,11 @@ public static class OutpostServiceCollectionExtensions
             provider.GetRequiredService<ServerSigningKey>(),
             GetSignals(provider),
             validated));
+
+        services.AddSingleton(provider => new OutpostAgentRequests(
+            provider.GetRequiredService<PairHandler>(),
+            provider.GetRequiredService<PollHandler>(),
+            provider.GetRequiredService<OutcomeHandler>()));
 
         services.AddHostedService(provider => new PurgeService(
             provider.GetRequiredService<OutpostStore>(),

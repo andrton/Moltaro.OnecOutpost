@@ -24,6 +24,15 @@ public static class OutpostEndpointRouteBuilderExtensions
     /// <returns>The group of the endpoints, so that the application can add its own conventions, such as rate limiting.</returns>
     /// <remarks>
     /// <para>
+    /// The requests are served by the <see cref="OutpostAgentRequests"/> of the container, which the call resolves, so
+    /// they are answered exactly as an endpoint of the application's own that calls
+    /// <see cref="OutpostAgentRequests.HandleAsync"/> answers them. The call maps one POST route
+    /// <c>{version}/{request}</c> under the group, which matches only the paths that are the protocol's: a version
+    /// other than <c>v1</c>, whatever the request, and <c>v1</c> with <c>pair</c>, <c>poll</c> or <c>outcome</c>, both
+    /// compared without regard to case. A path <c>{prefix}/v1/{other}</c> that names no request of the protocol stays
+    /// the application's.
+    /// </para>
+    /// <para>
     /// The version <c>v1</c> is served. A request for any other version is answered as the protocol says, with the code
     /// <see cref="OutpostCodes.ProtocolVersion"/>, never with a routing 404.
     /// </para>
@@ -49,7 +58,8 @@ public static class OutpostEndpointRouteBuilderExtensions
     /// <exception cref="InvalidOperationException">
     /// Thrown by the call: <see cref="OutpostServiceCollectionExtensions.AddOutpostServer"/> was not called on the
     /// services of the application, or the server cannot be resolved, as when no <see cref="Moltaro.Signals.ISignals"/>
-    /// is registered.
+    /// is registered, or when neither <see cref="OutpostServerOptions.SigningKeyPem"/> nor an
+    /// <see cref="IOutpostSigningKeySource"/> gives the signing key, or both do. The call never calls the source.
     /// </exception>
     public static RouteGroupBuilder MapOutpostAgents(this IEndpointRouteBuilder endpoints, string prefix)
     {
