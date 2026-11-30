@@ -80,6 +80,7 @@ public sealed class AddOutpostServerTests
 
         Assert.Contains(nameof(OutpostServerOptions.SigningKeyPem), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(IOutpostSigningKeySource), exception.Message, StringComparison.Ordinal);
+        Assert.Contains("neither", exception.Message, StringComparison.Ordinal);
     }
 
     // Only one of the two may give the key; the source is registered after the server.
@@ -95,5 +96,6 @@ public sealed class AddOutpostServerTests
 
         Assert.Contains(nameof(OutpostServerOptions.SigningKeyPem), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(IOutpostSigningKeySource), exception.Message, StringComparison.Ordinal);
+        Assert.Contains("only one of the two", exception.Message, StringComparison.Ordinal);
     }
 }
