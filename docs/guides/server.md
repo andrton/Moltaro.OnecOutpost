@@ -285,6 +285,9 @@ The container that resolves the server need not hold `IHostApplicationLifetime`.
 does, a node that stops ends its held polls at once with their ordinary answer. Without it,
 a held poll ends when its hold does, up to `PollTimeout`, or when the web server aborts it
 at the end of its own shutdown wait, so a stopping node can keep its polls that long.
+`AddOutpostServer` registers the purge as an `IHostedService` of that container. When no
+host starts the container's hosted services, start them in at least one process, or the
+store keeps expired pairing tokens and ended commands, with the caller keys they hold.
 
 ### Supply the signing key at runtime
 
@@ -314,14 +317,17 @@ services.AddSingleton<IOutpostSigningKeySource, StoredSigningKey>();
 ```
 
 The server calls the source when it first needs the key: for the first pairing token or
-command, or the first agent request that a node serves. It never calls it during
-registration or when the host starts, so the host starts before the key exists. The
-server keeps the first key it obtains for the life of the container. A source that throws,
-or gives text that is not a single P-256 PKCS#8 `PRIVATE KEY` block, fails the call or the
-request that needed the key, and the next one calls the source again. An agent sees such
-a failed request as a lost answer and retries it. Give the same key on every node and every
-call. Resolving `IOutpostServer`, `OutpostAgentRequests` or `MapOutpostAgents` with
-neither `SigningKeyPem` nor a source, or with both, raises `InvalidOperationException`.
+command, or the first request of a paired agent on a node, or of a pairing whose token and
+proof check out. It never calls it during registration or when the host
+starts, so the host starts before the key exists. The server keeps the first key it
+obtains for the life of the container. A source that throws, or gives text that is not a
+single P-256 PKCS#8 `PRIVATE KEY` block, fails the call or the request that needed the key,
+and the next one calls the source again. An agent treats such a failed poll or outcome as
+a lost answer and retries it. A failed pairing ends there; the administrator runs it again
+with the same token. The source must honor its cancellation token; a need stops waiting
+for it when its own token is cancelled. Give the same key on every node and every call.
+Resolving `IOutpostServer`, `OutpostAgentRequests` or `MapOutpostAgents` with neither
+`SigningKeyPem` nor a source, or with both, raises `InvalidOperationException`.
 
 ### Server options
 
