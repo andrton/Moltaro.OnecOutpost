@@ -13,8 +13,9 @@ namespace Moltaro.OnecOutpost.Server.Endpoints;
 // with the key it carries, a token that is unknown, used, expired or whose agent is not pending, a wrong proof, and a
 // redemption that lost the race for the token. The 200 is signed, and repeats the key the store registered.
 //
-// The signing key is taken once the checks of §9 before the body have passed, and before the body is read, so before
-// the token is redeemed: a key that cannot be obtained fails the request and leaves the token as it was.
+// The signing key is taken once the token's secret is found and the proof is checked, so that only a request that holds
+// a valid token makes the server call a key source, and before the token is redeemed: a key that cannot be obtained
+// fails the request and leaves the token as it was.
 internal sealed class PairHandler
 {
     private readonly OutpostStore _store;
@@ -38,8 +39,6 @@ internal sealed class PairHandler
         {
             return;
         }
-
-        ServerSigningKey signingKey = await _signingKeys.GetAsync(context.RequestAborted);
 
         byte[]? body = await AgentRequests.ReadBodyAsync(context);
 
@@ -71,6 +70,8 @@ internal sealed class PairHandler
 
             return;
         }
+
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(context.RequestAborted);
 
         // The token works once: of two pairings that passed the checks above, only one redeems it.
         if (!await _store.RedeemPairingTokenAsync(agentId, request.Key, context.RequestAborted))

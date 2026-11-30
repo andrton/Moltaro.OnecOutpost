@@ -88,8 +88,9 @@ public sealed class KeySourceTests(PostgreSqlFixture postgres) : IClassFixture<P
     }
 
     // The node made the token and started again before the agent paired, so the pairing is the first need of the new
-    // start. The request fails with the exception of the source, which the web host answers, with a 500 by default, and
-    // which the agent takes as a lost answer.
+    // start. The request fails with the exception of the source, which the web host answers, with a 500 by default. Like
+    // any answer to a pairing but a verified 200, it ends the pairing of the agent, and the administrator pairs again
+    // with the same token, which still works.
     [Fact]
     public async Task A_key_source_that_fails_during_a_pairing_fails_the_request_and_the_same_token_pairs_once_it_works()
     {

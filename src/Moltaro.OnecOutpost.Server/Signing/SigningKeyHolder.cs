@@ -30,8 +30,9 @@ internal sealed class SigningKeyHolder
     }
 
     // The key, from memory once it is known, otherwise from the source with the token of the need. An exception of the
-    // source, a cancellation included, propagates as it is; a text of the source that breaks the rule of SigningKeyPem,
-    // or none at all, gives InvalidOperationException.
+    // source, a cancellation included, propagates as it is, and the cancellation of the need ends the wait for the
+    // source; a text of the source that breaks the rule of SigningKeyPem, or none at all, gives
+    // InvalidOperationException.
     public async ValueTask<ServerSigningKey> GetAsync(CancellationToken cancellationToken)
     {
         ServerSigningKey? key = Volatile.Read(ref _key);
@@ -41,8 +42,9 @@ internal sealed class SigningKeyHolder
             return key;
         }
 
-        // The key is unknown only while a source gives it.
-        string? pem = await _source!.GetSigningKeyPemAsync(cancellationToken);
+        // The key is unknown only while a source gives it. The wait honors the token of the need even when the source
+        // ignores it (principle 10); a call left behind then ends on its own, and nothing of it is kept.
+        string? pem = await _source!.GetSigningKeyPemAsync(cancellationToken).WaitAsync(cancellationToken);
 
         // The message never contains the text: a text that breaks the rule may still be a secret (principle 9).
         if (pem is null || !ServerSigningKey.IsSigningKey(pem))

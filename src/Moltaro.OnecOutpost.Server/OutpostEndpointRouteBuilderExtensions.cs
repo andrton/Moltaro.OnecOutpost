@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
+using Moltaro.OnecOutpost.Protocol;
 using Moltaro.OnecOutpost.Server.Endpoints;
 
 namespace Moltaro.OnecOutpost.Server;
@@ -26,11 +27,11 @@ public static class OutpostEndpointRouteBuilderExtensions
     /// <para>
     /// The requests are served by the <see cref="OutpostAgentRequests"/> of the container, which the call resolves, so
     /// they are answered exactly as an endpoint of the application's own that calls
-    /// <see cref="OutpostAgentRequests.HandleAsync"/> answers them. The call maps one POST route
-    /// <c>{version}/{request}</c> under the group, which matches only the paths that are the protocol's: a version
-    /// other than <c>v1</c>, whatever the request, and <c>v1</c> with <c>pair</c>, <c>poll</c> or <c>outcome</c>, both
-    /// compared without regard to case. A path <c>{prefix}/v1/{other}</c> that names no request of the protocol stays
-    /// the application's.
+    /// <see cref="OutpostAgentRequests.HandleAsync"/> answers them. Under the group, the call maps the POST routes
+    /// <c>v1/pair</c>, <c>v1/poll</c> and <c>v1/outcome</c>, and the POST route <c>{version}/{request}</c> for every
+    /// version other than <c>v1</c>, compared without regard to case. So a route of the application under the prefix,
+    /// such as <c>POST {prefix}/v1/{name}</c> or <c>POST {prefix}/{x}/status</c>, does not take a request of the
+    /// protocol, and a path <c>{prefix}/v1/{other}</c> that names no request of the protocol stays the application's.
     /// </para>
     /// <para>
     /// The version <c>v1</c> is served. A request for any other version is answered as the protocol says, with the code
@@ -83,22 +84,35 @@ public static class OutpostEndpointRouteBuilderExtensions
         group.AllowAnonymous();
         group.DisableRequestTimeout();
 
-        // One route for every request of the protocol, answered by OutpostAgentRequests, the one owner of the dispatch.
-        // Its constraint matches exactly the paths that HandleAsync answers as the protocol, so every other version gets
-        // the answer of §9 of docs/protocol.md rather than a routing 404, and a path under v1 that names no request
-        // stays the application's. The delegate takes the HttpContext alone, so that nothing binds the body before the
-        // checks of §9; a matched route has both values, as the text of its segments.
-        RoutePattern pattern = RoutePatternFactory.Parse(
+        // Every route is answered by OutpostAgentRequests, the one owner of the dispatch, which also names the served
+        // version and its requests. Each delegate takes the HttpContext alone, so that nothing binds the body before the
+        // checks of §9 of docs/protocol.md.
+        //
+        // The shapes of the routes keep their precedence over the application's own routes under the prefix: a literal
+        // route for each request of the served version wins over one such as {prefix}/v1/{name}, and the route of
+        // every other version, whose first parameter has a constraint, wins over one such as {prefix}/{x}/status.
+        foreach (OutpostRequestKindEnum served in OutpostAgentRequests.ServedRequests)
+        {
+            string name = OutpostForms.WriteRequestKind(served);
+            RequestDelegate handle = context => requests.HandleAsync(context, OutpostAgentRequests.ServedVersion, name);
+
+            group.MapPost($"{OutpostAgentRequests.ServedVersion}/{name}", handle);
+        }
+
+        // Every other version gets the answer of §9 rather than a routing 404. The constraint never matches the served
+        // version, so a path under it that names no request stays the application's. A matched route has both values,
+        // as the text of its segments.
+        RoutePattern otherVersion = RoutePatternFactory.Parse(
             "{version}/{request}",
             defaults: null,
-            parameterPolicies: new RouteValueDictionary { ["request"] = new ProtocolPathConstraint() });
+            parameterPolicies: new RouteValueDictionary { ["version"] = new OtherVersionConstraint() });
 
-        RequestDelegate handle = context => requests.HandleAsync(
+        RequestDelegate unsupportedVersion = context => requests.HandleAsync(
             context,
             (string)context.GetRouteValue("version")!,
             (string)context.GetRouteValue("request")!);
 
-        group.Map(pattern, handle).WithMetadata(new HttpMethodMetadata([HttpMethods.Post]));
+        group.Map(otherVersion, unsupportedVersion).WithMetadata(new HttpMethodMetadata([HttpMethods.Post]));
 
         return group;
     }

@@ -11,9 +11,9 @@ namespace Moltaro.OnecOutpost.Server;
 /// </para>
 /// <para>
 /// The server resolves the source once, with the server, and calls it only when it first needs the key, such as for
-/// the first pairing token, the first command or the first request of an agent; never at registration and never when
-/// the host starts. It keeps the first key it obtains for the life of the container, and calls the source no more
-/// after that.
+/// the first pairing token, the first command, the first pairing whose token and proof are valid, or the first request
+/// of a paired agent; never at registration and never when the host starts. It keeps the first key it obtains for the
+/// life of the container, and calls the source no more after that.
 /// </para>
 /// <para>
 /// A call that fails is not kept: the source throws, its task is cancelled, or it gives <see langword="null"/> or a
@@ -42,7 +42,9 @@ public interface IOutpostSigningKeySource
     /// A text that breaks the rule, or <see langword="null"/>, fails the need with
     /// <see cref="InvalidOperationException"/>, whose message never contains the text. An exception of this method, a
     /// cancellation included, propagates to the need as it is: the call of the application fails with it, or the
-    /// request of the agent fails with it.
+    /// request of the agent fails with it. The server waits for this method no longer than the token of the need allows:
+    /// when the token is cancelled, the need ends with <see cref="OperationCanceledException"/> even if the method
+    /// ignores the token and goes on, and what it gives later is not kept.
     /// </para>
     /// </remarks>
     Task<string> GetSigningKeyPemAsync(CancellationToken cancellationToken);

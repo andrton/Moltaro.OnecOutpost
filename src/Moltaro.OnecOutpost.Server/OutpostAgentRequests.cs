@@ -54,11 +54,11 @@ namespace Moltaro.OnecOutpost.Server;
 /// </remarks>
 public sealed class OutpostAgentRequests
 {
-    // The version of the paths that this build serves (§1 of docs/protocol.md).
-    private const string ServedVersion = "v1";
+    // The version of the paths that this build serves (§1 of docs/protocol.md), and its requests, named in a path as
+    // OutpostForms writes them. The dispatch below and the routes of MapOutpostAgents both take them from here.
+    internal const string ServedVersion = "v1";
 
-    // The requests of the served version, named in a path as OutpostForms writes them (§1).
-    private static readonly OutpostRequestKindEnum[] ServedRequests =
+    internal static readonly IReadOnlyList<OutpostRequestKindEnum> ServedRequests =
     [
         OutpostRequestKindEnum.Pair,
         OutpostRequestKindEnum.Poll,
@@ -101,10 +101,13 @@ public sealed class OutpostAgentRequests
     /// the protocol, a refusal included, is an answer the call writes, never an exception.
     /// </para>
     /// <para>
-    /// The signing key is obtained when a request first needs it, as <see cref="IOutpostSigningKeySource"/> says. A
-    /// failure to obtain it fails the request with its exception, an exception of the source as it is; the
-    /// application's exception handling answers it, a 500 by default, which the agent takes as a lost answer and tries
-    /// again.
+    /// The signing key is obtained when a request first needs it, as <see cref="IOutpostSigningKeySource"/> says: a
+    /// <c>pair</c> once its token and proof have been checked, before the token is redeemed, and a <c>poll</c> or an
+    /// <c>outcome</c> once its agent is found paired, before its body is read. A failure to obtain it fails the request
+    /// with its exception, an exception of the source as it is, and changes nothing; the application's exception
+    /// handling answers it, a 500 by default. The agent takes that answer to a <c>poll</c> or an <c>outcome</c> as a
+    /// lost answer and tries again. To a <c>pair</c>, like any answer but a verified 200, it ends the pairing; the
+    /// administrator pairs again, and the same token still works.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">
@@ -114,7 +117,7 @@ public sealed class OutpostAgentRequests
     /// <exception cref="InvalidOperationException">
     /// Reported by the task: the server or a middleware before the endpoint does not let the call set the body size
     /// limit of the request, as when something has read the body already; or the signing key cannot be obtained
-    /// because <see cref="IOutpostSigningKeySource"/> gave a text that breaks the rule of
+    /// because <see cref="IOutpostSigningKeySource"/> gave <see langword="null"/> or a text that breaks the rule of
     /// <see cref="OutpostServerOptions.SigningKeyPem"/>. The request then fails with that exception, which the
     /// application's exception handling answers.
     /// </exception>
@@ -147,16 +150,9 @@ public sealed class OutpostAgentRequests
         };
     }
 
-    // Whether HandleAsync answers the path as the protocol: a version other than the served one, whatever the request,
-    // or the served version with one of its requests. The route constraint of MapOutpostAgents asks this, so that the
-    // one route it maps matches exactly these paths and leaves every other path under v1 to the application.
-    internal static bool IsProtocolPath(string version, string request)
-    {
-        return !IsServedVersion(version) || TryFindRequest(request, out _);
-    }
-
-    // Compared without regard to case, as routing compares literal segments.
-    private static bool IsServedVersion(string version)
+    // Compared without regard to case, as routing compares literal segments. The route constraint of MapOutpostAgents
+    // for every other version asks this too.
+    internal static bool IsServedVersion(string version)
     {
         return string.Equals(version, ServedVersion, StringComparison.OrdinalIgnoreCase);
     }
