@@ -21,6 +21,7 @@ Register an `ISignals` of Moltaro.Signals, add the server with its PostgreSQL st
 signing key, apply the migrations of the store and map the endpoints of the agents:
 
 ```csharp
+// One node: an in-process SignalHost. Several nodes share one host, the others connect as clients.
 builder.Services.AddSingleton<ISignals>(_ => new SignalHost(new SignalHostOptions
 {
     ListenEndPoint = new IPEndPoint(IPAddress.Loopback, 0),

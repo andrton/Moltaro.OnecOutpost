@@ -107,7 +107,7 @@ public sealed class OutpostAgentRequests
     /// with its exception, an exception of the source as it is, and changes nothing; the application's exception
     /// handling answers it, a 500 by default. The agent takes that answer to a <c>poll</c> or an <c>outcome</c> as a
     /// lost answer and tries again. To a <c>pair</c>, like any answer but a verified 200, it ends the pairing; the
-    /// administrator pairs again, and the same token still works.
+    /// administrator pairs again, and the same token still works until it expires.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">

@@ -324,10 +324,11 @@ obtains for the life of the container. A source that throws, or gives text that 
 single P-256 PKCS#8 `PRIVATE KEY` block, fails the call or the request that needed the key,
 and the next one calls the source again. An agent treats such a failed poll or outcome as
 a lost answer and retries it. A failed pairing ends there; the administrator runs it again
-with the same token. The source must honor its cancellation token; a need stops waiting
-for it when its own token is cancelled. Give the same key on every node and every call.
-Resolving `IOutpostServer`, `OutpostAgentRequests` or `MapOutpostAgents` with neither
-`SigningKeyPem` nor a source, or with both, raises `InvalidOperationException`.
+with the same token while it has not expired. The source must honor its cancellation
+token; a need stops waiting for it when its own token is cancelled. Give the same key on
+every node and every call. Resolving `IOutpostServer`, `OutpostAgentRequests` or
+`MapOutpostAgents` with neither `SigningKeyPem` nor a source, or with both, raises
+`InvalidOperationException`.
 
 ### Server options
 
