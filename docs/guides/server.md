@@ -111,7 +111,10 @@ Add the `Moltaro.OnecOutpost.Server` NuGet package to your ASP.NET Core .NET 10 
 The package includes the matching protocol assembly. Register your `ISignals`, call
 `AddOutpostServer` on the service collection and map the agent endpoints with
 `MapOutpostAgents`. Resolve `IOutpostServer` from dependency injection when your
-application needs to manage agents or send commands.
+application needs to manage agents or send commands. An application whose endpoints are
+MVC controllers, or whose signing key exists only at runtime, follows
+[Serve the agent requests from your own endpoint](#serve-the-agent-requests-from-your-own-endpoint)
+and [Supply the signing key at runtime](#supply-the-signing-key-at-runtime).
 
 The repository's [sample](../../src/Moltaro.OnecOutpost.Samples/Program.cs) uses a
 one-node host. Set `OUTPOST_SAMPLE_POSTGRES` to a connection string for a dedicated
@@ -220,13 +223,105 @@ await app.StopAsync();
   one host and connect the other nodes with clients. Allow one subscription per waiting
   agent poll and per waiting command call.
 - **Signing key.** Keep an ECDSA P-256 private key in the application's secret storage.
-  Supply it as a single unencrypted PKCS#8 `PRIVATE KEY` PEM block. Every node uses the
-  same key. The agent pins its public key at pairing, so replacing it requires pairing
-  each agent anew.
+  Supply it as a single unencrypted PKCS#8 `PRIVATE KEY` PEM block, either in
+  `SigningKeyPem` or from an `IOutpostSigningKeySource`. Every node uses the same key.
+  The agent pins its public key at pairing, so replacing it requires pairing each agent
+  anew.
 - **Caller authorization.** Authorize Read, Write and agent management in the application
   before calling `IOutpostServer`. `MapOutpostAgents("/outpost")` exposes the three signed
   agent requests under `/outpost/v1/`. The library authenticates those requests itself.
   Give the agent administrator the scheme, host and `/outpost` prefix.
+
+### Serve the agent requests from your own endpoint
+
+An application that cannot map minimal API endpoints, such as one whose HTTP surface is
+MVC controllers created from a container of its own, serves the agent requests from one
+action. `AddOutpostServer` registers `OutpostAgentRequests` in the container. The action
+takes the two route values of `{version}/{request}` and passes its `HttpContext` to
+`HandleAsync`, which answers the request as `MapOutpostAgents` would: the three requests of
+`v1`, the `protocol-version` answer for any other version, and a bare 404 for any other
+request name under `v1`.
+
+```csharp
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.Mvc;
+using Moltaro.OnecOutpost.Server;
+
+[ApiController]
+[Route("api/modules/outpost/agents")]
+public sealed class AgentsController(OutpostAgentRequests agentRequests) : ControllerBase
+{
+    [HttpPost("{version}/{request}")]
+    [AllowAnonymous]
+    [DisableRequestTimeout]
+    public Task HandleAsync(string version, string request)
+    {
+        return agentRequests.HandleAsync(HttpContext, version, request);
+    }
+}
+```
+
+The agent administrator then pairs with the scheme, host and `/api/modules/outpost/agents`
+prefix. Keep these rules for that endpoint, or agents fail to pair or to poll:
+
+- Map it for POST only.
+- Allow anonymous access. The library authenticates each agent request by its signature;
+  sign-in by default or an authorization policy must not apply to the action.
+- Give it no request timeout. A poll is held up to `PollTimeout`.
+- Let nothing read or bind the request body before `HandleAsync`: no body parameter, no
+  buffering middleware and no antiforgery validation. `HandleAsync` sets the body size
+  limit of each request itself and fails the request with `InvalidOperationException` when
+  something before it has made that impossible.
+- Let a body of `OutcomeSizeLimit` plus 4 KiB through every hop in front of the
+  application, such as an ingress, a proxy or IIS, and keep a poll open there for
+  `PollTimeout`.
+- Pass the request body and headers through as the agent sent them, and the answer as
+  `HandleAsync` wrote it. Do not compress, rewrite or add to the answer, and write nothing
+  to the response after the call.
+- Add rate limiting to the action yourself when you need it.
+
+The container that resolves the server need not hold `IHostApplicationLifetime`. When it
+does, a node that stops ends its held polls at once with their ordinary answer. Without it,
+a held poll ends when its hold does, up to `PollTimeout`, or when the web server aborts it
+at the end of its own shutdown wait, so a stopping node can keep its polls that long.
+
+### Supply the signing key at runtime
+
+An application that has no key when it registers the server, because its secret storage
+is reached only through an asynchronous call or the key is created later, leaves
+`SigningKeyPem` unset and registers an `IOutpostSigningKeySource` in the container that
+resolves the server. Set exactly one of the two.
+
+```csharp
+// SecretStore stands for the application's own access to its secret storage.
+public sealed class StoredSigningKey(SecretStore secrets) : IOutpostSigningKeySource
+{
+    public Task<string> GetSigningKeyPemAsync(CancellationToken cancellationToken)
+    {
+        return secrets.ReadAsync("outpost-signing-key", cancellationToken);
+    }
+}
+```
+
+```csharp
+services.AddOutpostServer(options =>
+{
+    options.ConnectionString = connectionString;
+});
+
+services.AddSingleton<IOutpostSigningKeySource, StoredSigningKey>();
+```
+
+The server calls the source when it first needs the key: for the first pairing token or
+command, or the first agent request that a node serves. It never calls it during
+registration or when the host starts, so the host starts before the key exists. The
+server keeps the first key it obtains for the life of the container. A source that throws,
+or gives text that is not a single P-256 PKCS#8 `PRIVATE KEY` block, fails the call or the
+request that needed the key, and the next one calls the source again. An agent sees such
+a failed request as a lost answer and retries it. Give the same key on every node and every
+call. Resolving `IOutpostServer`, `OutpostAgentRequests` or `MapOutpostAgents` with
+neither `SigningKeyPem` nor a source, or with both, raises `InvalidOperationException`.
 
 ### Server options
 
@@ -237,7 +332,7 @@ ranges include their endpoints.
 | --- | --- | --- |
 | `ConnectionString` | Required | Points to the store's PostgreSQL database. Use the same database across the nodes of one server. |
 | `Schema` | `outpost`. 1–63 lowercase letters, digits and underscores, starting with a letter | Isolates the store's tables and migration history. Choose a name PostgreSQL allows. PostgreSQL reserves the `pg_` prefix. Migrations report the PostgreSQL error. |
-| `SigningKeyPem` | Required | Signs commands and server answers the agent acts on. Keep it in the application's secret storage. |
+| `SigningKeyPem` | Required unless an `IOutpostSigningKeySource` is registered | Signs commands and server answers the agent acts on. Keep it in the application's secret storage. Checked during registration when set. |
 | `SignalKeyPrefix` | `outpost`. Up to 64 characters from `A–Z a–z 0–9 . _ : -`, with nonempty dot-separated segments | Gives this store its own signal names when several applications share a Signals host. |
 | `PollTimeout` | 25 seconds. 1 second–5 minutes | Caps how long a poll waits for commands and how long a waiting caller goes between store reads if a wake-up is lost. The poll waits for the smaller of this value and the timeout it carries. |
 | `LeaseGrace` | 10 seconds. 1 second–5 minutes | Adds time for the agent to read the poll answer and send its next poll before it shows as disconnected. A longer grace can keep a stopped agent listed as connected for longer. |

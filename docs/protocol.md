@@ -14,7 +14,8 @@ entries and COM worker messages.
 - **Transport.** HTTPS, `POST` only, JSON bodies. The agent makes every request; the server
   only answers. Addresses and TLS are in §11.
 - **Paths.** `{prefix}/{version}/{request}`:
-  - `{prefix}` is the one the application gave `MapOutpostAgents`;
+  - `{prefix}` is the one the application gave `MapOutpostAgents`, or the route of the
+    application's own endpoint that serves the requests through `OutpostAgentRequests`;
   - `{version}` is `v1`;
   - `{request}` is `pair`, `poll` or `outcome`.
 - **Signatures.** Every request is signed by the agent's key. Every answer that the agent
@@ -542,7 +543,8 @@ before its agent is known to have a key.
 **The rate of requests.** The identity of an agent is not a secret. Anyone who knows one
 can make a node read up to the body limit of `outcome` for every request, and the library
 bounds neither how many such requests run at once nor how often they come. An application
-that needs such a bound adds rate limiting to the group that `MapOutpostAgents` returns.
+that needs such a bound adds rate limiting to the group that `MapOutpostAgents` returns, or
+to its own endpoint.
 
 **A refusal for the length.** On HTTP/1.1, a server that refuses a request and closes the
 connection while the client is still sending its body may cause a reset that wipes out the

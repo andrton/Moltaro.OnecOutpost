@@ -7,9 +7,9 @@ across nodes.
 
 ## Start here
 
-- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.1.0/docs/guides/agent.md).
-- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.1.0/docs/guides/server.md).
-- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.1.0/docs/guides/scripts.md).
+- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/agent.md).
+- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/server.md).
+- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/scripts.md).
 
 ## Status
 
@@ -35,6 +35,15 @@ answered with the commands it takes, or without commands when its hold ends. The
 application creates pairing tokens, lists and revokes agents and releases base keys, and
 every node purges the tokens that expired unused, with their pending agents, and the
 ended commands after `OutcomeRetention`.
+
+An application whose endpoints are its own, such as MVC controllers created from a
+container of its own, serves the same requests from one action through
+`OutpostAgentRequests`, which `MapOutpostAgents` uses too. Its signing key may come from an
+`IOutpostSigningKeySource` that the server calls when it first needs the key, instead of
+`SigningKeyPem`, so the host starts before the key exists; a failure to obtain it fails
+only the call or request that needed it. The container may lack `IHostApplicationLifetime`;
+a stopping node then holds its polls until their hold ends. This is tested over loopback
+with an MVC controller that takes the server from a container of its own.
 
 Commands work on the server, against an agent that speaks the protocol. `ReadAsync` and
 `WriteAsync` check the caller key, the base and the agent, create a signed command and
@@ -291,19 +300,19 @@ Windows job runs those tests.
 
 ## Packages and downloads
 
-The [Moltaro.OnecOutpost.Server 0.1.0 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/0.1.0)
+The [Moltaro.OnecOutpost.Server 0.2.0 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/0.2.0)
 includes the protocol assembly. Add it to your ASP.NET Core project with this command.
 
 ```bash
-dotnet add package Moltaro.OnecOutpost.Server --version 0.1.0
+dotnet add package Moltaro.OnecOutpost.Server --version 0.2.0
 ```
 
-Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.1.0/Moltaro.OnecOutpost-0.1.0-win.zip)
-and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.1.0/Moltaro.OnecOutpost-0.1.0-win.zip.sha256)
-from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v0.1.0).
+Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.0/Moltaro.OnecOutpost-0.2.0-win.zip)
+and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.0/Moltaro.OnecOutpost-0.2.0-win.zip.sha256)
+from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v0.2.0).
 The archive contains unsigned programs, so an antivirus program may ask for an
 exception for the agent. Follow the
-[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.1.0/docs/guides/agent.md).
+[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/agent.md).
 
 ## License
 
