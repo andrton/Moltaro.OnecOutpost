@@ -17,8 +17,8 @@ public sealed class WorkerAccountPolicyTests
     public void A_write_without_safe_mode_names_its_worker_account_and_every_other_mode_names_none()
     {
         JsonObject policy = Policy(
-            Cluster("accounting", Write(safeMode: false, workerAccount: "outpost-worker")),
-            Cluster("warehouse", Write(safeMode: true, workerAccount: null)),
+            Server("accounting", Write(safeMode: false, workerAccount: "outpost-worker")),
+            Server("warehouse", Write(safeMode: true, workerAccount: null)),
             Folder("stock"));
 
         AgentPolicy read = AgentPolicyReader.Read(policy.ToJsonString());
@@ -66,7 +66,7 @@ public sealed class WorkerAccountPolicyTests
     [InlineData("o'brien_(1)$#!%&~")]
     public void A_worker_account_in_the_form_of_a_local_account_is_kept_as_given(string account)
     {
-        JsonObject policy = Policy(Cluster("accounting", Write(safeMode: false, workerAccount: account)));
+        JsonObject policy = Policy(Server("accounting", Write(safeMode: false, workerAccount: account)));
 
         AgentPolicy read = AgentPolicyReader.Read(policy.ToJsonString());
 
@@ -105,7 +105,7 @@ public sealed class WorkerAccountPolicyTests
         string account,
         string? secret)
     {
-        JsonObject policy = Policy(Cluster("accounting", Write(safeMode: false, workerAccount: account)));
+        JsonObject policy = Policy(Server("accounting", Write(safeMode: false, workerAccount: account)));
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
             () => AgentPolicyReader.Read(policy.ToJsonString()));
@@ -130,7 +130,7 @@ public sealed class WorkerAccountPolicyTests
         write["workerAccount"] = JsonNode.Parse(value);
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
-            () => AgentPolicyReader.Read(Policy(Cluster("accounting", write)).ToJsonString()));
+            () => AgentPolicyReader.Read(Policy(Server("accounting", write)).ToJsonString()));
 
         AssertSaysWhereAndWhat(exception, "bases[0].write.workerAccount");
     }
@@ -143,7 +143,7 @@ public sealed class WorkerAccountPolicyTests
             bases[0].write: "safeMode" is false without "workerAccount"; expected the name of a local Windows account that runs the workers of the base
             """;
 
-        JsonObject policy = Policy(Cluster("accounting", Write(safeMode: false, workerAccount: null)));
+        JsonObject policy = Policy(Server("accounting", Write(safeMode: false, workerAccount: null)));
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
             () => AgentPolicyReader.Read(policy.ToJsonString()));
@@ -165,7 +165,7 @@ public sealed class WorkerAccountPolicyTests
         JsonObject write = Write(safeMode: safeMode == "true" ? true : null, workerAccount: "S3cret-worker");
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
-            () => AgentPolicyReader.Read(Policy(Cluster("accounting", write)).ToJsonString()));
+            () => AgentPolicyReader.Read(Policy(Server("accounting", write)).ToJsonString()));
 
         Assert.Equal("bases[0].write.workerAccount", exception.Path);
         Assert.Equal(Expected, exception.Message);
@@ -176,7 +176,7 @@ public sealed class WorkerAccountPolicyTests
     [Fact]
     public void A_worker_account_in_read_is_an_unknown_member()
     {
-        JsonObject base0 = Cluster("accounting", Write(safeMode: false, workerAccount: "outpost-worker"));
+        JsonObject base0 = Server("accounting", Write(safeMode: false, workerAccount: "outpost-worker"));
         base0["read"]!["workerAccount"] = "outpost-reader";
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
@@ -196,9 +196,9 @@ public sealed class WorkerAccountPolicyTests
             """;
 
         JsonObject policy = Policy(
-            Cluster("accounting", Write(safeMode: false, workerAccount: "Outpost-Worker")),
-            Cluster("warehouse", Write(safeMode: false, workerAccount: "outpost-warehouse")),
-            Cluster("payroll", Write(safeMode: false, workerAccount: "OUTPOST-WORKER")));
+            Server("accounting", Write(safeMode: false, workerAccount: "Outpost-Worker")),
+            Server("warehouse", Write(safeMode: false, workerAccount: "outpost-warehouse")),
+            Server("payroll", Write(safeMode: false, workerAccount: "OUTPOST-WORKER")));
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
             () => AgentPolicyReader.Read(policy.ToJsonString()));
@@ -212,8 +212,8 @@ public sealed class WorkerAccountPolicyTests
     public void Two_bases_with_worker_accounts_of_their_own_are_valid()
     {
         JsonObject policy = Policy(
-            Cluster("accounting", Write(safeMode: false, workerAccount: "outpost-worker-1")),
-            Cluster("warehouse", Write(safeMode: false, workerAccount: "outpost-worker-2")));
+            Server("accounting", Write(safeMode: false, workerAccount: "outpost-worker-1")),
+            Server("warehouse", Write(safeMode: false, workerAccount: "outpost-worker-2")));
 
         AgentPolicy read = AgentPolicyReader.Read(policy.ToJsonString());
 
@@ -225,8 +225,8 @@ public sealed class WorkerAccountPolicyTests
         return new JsonObject { ["bases"] = new JsonArray([.. bases]) };
     }
 
-    // A base on a cluster, read and written with this write.
-    private static JsonObject Cluster(string key, JsonObject write)
+    // A base on a 1C:Enterprise server, read and written with this write.
+    private static JsonObject Server(string key, JsonObject write)
     {
         return new JsonObject
         {
@@ -238,7 +238,7 @@ public sealed class WorkerAccountPolicyTests
         };
     }
 
-    // A base in a folder that is only read.
+    // A base in an infobase folder that is only read.
     private static JsonObject Folder(string key)
     {
         return new JsonObject

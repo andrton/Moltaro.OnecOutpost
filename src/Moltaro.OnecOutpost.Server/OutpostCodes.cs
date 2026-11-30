@@ -150,16 +150,16 @@ public static class OutpostCodes
     /// in the base, or could not open the executor, so the script did not start.
     /// </summary>
     /// <remarks>
-    /// Examples include a wrong password, an unreachable cluster, no free licence and an unregistered COM connector.
-    /// <see cref="OutpostOutcome.ErrorText"/> is <see langword="null"/>. The console's <c>check</c> command reports
-    /// diagnostics from its own connection attempt on the agent machine.
+    /// Examples include a wrong password, an unreachable 1C:Enterprise server, no free licence and an unregistered COM
+    /// connector. <see cref="OutpostOutcome.ErrorText"/> is <see langword="null"/>. The console's <c>check</c> command
+    /// reports diagnostics from its own connection attempt on the agent machine.
     /// </remarks>
     public const string BaseUnreachable = OutpostOutcomeCodes.BaseUnreachable;
 
     /// <summary>
     /// <see cref="OutpostOutcomeKindEnum.Failed"/> for a Read, <see cref="OutpostOutcomeKindEnum.Unknown"/> for a
-    /// Write: the session of the COM worker in the base ended while the script ran, for example because the cluster
-    /// restarted.
+    /// Write: the session of the COM worker in the base ended while the script ran, for example because the
+    /// 1C:Enterprise server restarted.
     /// </summary>
     public const string ConnectionLost = OutpostOutcomeCodes.ConnectionLost;
 }

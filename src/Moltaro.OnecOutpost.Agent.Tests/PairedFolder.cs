@@ -26,7 +26,8 @@ internal sealed class PairedFolder
     // The executor in the program folder, as the host and the pool are given it.
     public const string Executor = ProgramFolder + @"\OutpostExecutor.epf";
 
-    // Two bases: one on a cluster that may be read and written, and one in a folder that is only read.
+    // Two bases: one on a 1C:Enterprise server that may be read and written, and one in an infobase folder that is only
+    // read.
     public const string Policy = """
         {
           "bases": [

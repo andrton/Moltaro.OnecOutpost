@@ -32,7 +32,7 @@ internal sealed class WorkerConnectionLine
         };
     }
 
-    // Srvr and Ref for a cluster, File for a folder, each " in a value doubled.
+    // Srvr and Ref for a base on a 1C:Enterprise server, File for an infobase folder, each " in a value doubled.
     private static string LocationOf(AgentBasePolicy served)
     {
         if (served.File is string file)

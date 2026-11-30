@@ -423,9 +423,10 @@ held polls at once when its container has the application's lifetime; without it
 poll ends when its hold does, up to the poll timeout, or when the web server aborts it.
 
 **The agent** runs as a Windows service under its own account, not LocalSystem.
-- Its machine needs the COM connector of the same version as the 1C cluster. As far as is
-  known, one COM connector is registered per bitness on a machine. An agent machine then
-  serves the bases of one platform version per bitness; open item O8 checks this.
+- Its machine needs the COM connector of the same version as the 1C:Enterprise server. As
+  far as is known, one COM connector is registered per bitness on a machine. An agent
+  machine then serves the bases of one platform version per bitness; open item O8 checks
+  this.
 - It starts its COM workers with the bitness of that connector and ends them with itself.
   A Write running at that moment is Unknown (rule 3).
 - A worker that crashes or hangs is ended and started again, with a growing delay.
@@ -434,7 +435,8 @@ poll ends when its hold does, up to the poll timeout, or when the web server abo
 of that machine. For each base it gives:
 
 - the key;
-- the connection: a server and a database name, or the path of a file database;
+- the connection: a 1C:Enterprise server and an infobase name, or the infobase folder of
+  a file base;
 - the read account, and the write account if writing is allowed;
 - the workers and the run limit of each mode.
 
@@ -559,7 +561,7 @@ shows the shell's commands.
 | D11 | COM runs only in worker processes, per base and mode, with the connector's bitness, and they end with the agent | A failure of COM ends at most the commands of one base, and no orphan session outlives the agent |
 | D12 | Scripts run in safe mode. The administrator of the agent machine may turn it off for the Writes of a base; its COM workers then run under a Windows account of their own (the owner, 21 November 2026, after O1) | A script can work with data but cannot reach the operating system of the machine it runs on. A typical configuration does not post a document in safe mode, so without the exception a Write would be of no use there |
 | D13 | The agent's private key and the 1C passwords are encrypted with DPAPI for the machine, in the agent's data folder, to which only administrators, SYSTEM and the agent's account have rights. The signing key of the server stays in the application's secret storage. The only secret in the store is that of an unused pairing token, deleted when it is used or removed by the purge after it expires | No secret travels, none lives long in the store, and a copied file is useless |
-| D14 | The oldest supported platform is 1C:Enterprise 8.3.17.1851, and the executor is built with its Designer. The COM connector has the version of the cluster | The oldest version in use by the first adopters, and a connector of another version does not connect |
+| D14 | The oldest supported platform is 1C:Enterprise 8.3.17.1851, and the executor is built with its Designer. The COM connector has the version of the 1C:Enterprise server | The oldest version in use by the first adopters, and a connector of another version does not connect |
 | D15 | Versions stay 0.x until a first production adopter runs on the library. Every request carries the protocol version | Changes stay cheap until someone depends on them, and agents are updated later than servers |
 | D16 | The library is generic and public, under Apache-2.0. Nothing of a particular customer or product goes into it | It can be read, trusted and used by anybody |
 | D17 | A base key belongs to the first agent that declares it, until that agent is revoked or the application releases the key | The scripts of one database never reach another |

@@ -1,15 +1,15 @@
 namespace Moltaro.OnecOutpost.OneC.Tests.Lab;
 
-// A copy of a typical base on the lab's cluster, as the owner set it up: its configuration and version, the accounts of
-// its two modes, the document type whose latest posted document a test posts again, and the safe mode of its Writes,
-// false for a typical configuration that does not post in safe mode (concept §12, O1). Nothing of it enters the
-// repository.
+// A copy of a typical base on the lab's 1C:Enterprise server, as the owner set it up: its configuration and version,
+// the accounts of its two modes, the document type whose latest posted document a test posts again, and the safe mode
+// of its Writes, false for a typical configuration that does not post in safe mode (concept §12, O1). Nothing of it
+// enters the repository.
 internal sealed class LabTypicalBase
 {
     // The key of a copy in the tests' policies and commands.
     public const string Key = "typical";
 
-    // The address of the cluster, such as localhost:1541.
+    // The 1C:Enterprise server, such as localhost:1541.
     public required string Server { get; init; }
 
     public required string Database { get; init; }

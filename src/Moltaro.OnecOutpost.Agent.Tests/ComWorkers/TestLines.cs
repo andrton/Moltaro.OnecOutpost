@@ -11,8 +11,8 @@ internal static class TestLines
     // The outcome limit of a command line that a test gives, which bounds the line the worker may write back.
     public const long OutcomeLimit = 1024;
 
-    // A connection line of the base accounting on its cluster, with a password that the line quotes, for the location
-    // of the test program: any but line <text> answers {"ready":true}.
+    // A connection line of the base accounting on its 1C:Enterprise server, with a password that the line quotes, for
+    // the location of the test program: any but line <text> answers {"ready":true}.
     public static WorkerConnectionLine Connection(string location = "Srvr=\"srv-1c:1541\";Ref=\"accounting\";")
     {
         return new WorkerConnectionLine

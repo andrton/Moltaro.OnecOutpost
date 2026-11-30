@@ -12,7 +12,7 @@
   "typicalBases": [
     {
       "server": "localhost:1541",
-      "database": "<name of the copy on the cluster>",
+      "database": "<infobase name of the copy>",
       "configuration": "<name of the typical configuration>",
       "version": "<version of the configuration>",
       "read": { "user": "<user>", "password": "<password>" },

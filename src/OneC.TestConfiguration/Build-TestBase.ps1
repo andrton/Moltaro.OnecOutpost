@@ -1,12 +1,12 @@
-# Moltaro.OnecOutpost: builds the base of the 1C test configuration on the 1C cluster of a lab machine.
+# Moltaro.OnecOutpost: builds the base of the 1C test configuration on the 1C:Enterprise server of a lab machine.
 #
 # Run it from the repository root in Windows PowerShell 5.1:
 #
 #   powershell -ExecutionPolicy Bypass -File src\OneC.TestConfiguration\Build-TestBase.ps1
 #
 # It reads lab.local.json next to this script, and creates that file with generated passwords when it is missing.
-# It asks for the password of the PostgreSQL user and keeps it nowhere itself; the 1C cluster stores it with the
-# registration of the base, as it does for every base. Then it drops the test base on the cluster, creates it again
+# It asks for the password of the PostgreSQL user and keeps it nowhere itself; the 1C:Enterprise server stores it with
+# the registration of the base, as it does for every base. Then it drops the test base on that server, creates it again
 # with its database, loads the configuration of the Configuration folder into it with the Designer, builds the
 # executor src\Executor\OutpostExecutor.epf from its sources with the Designer, and creates the users through the COM
 # connector. The passwords never reach a command line, a log or the screen. Exit code 0: the base and the executor
@@ -28,9 +28,9 @@ $sourcesPath = Join-Path $PSScriptRoot "Configuration"
 $executorSourcesPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\Executor\OutpostExecutor.xml"))
 $executorPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\Executor\OutpostExecutor.epf"))
 
-# The name of the test base on the cluster starts with this, and the script drops no base of another name. Dropping
-# a base also deletes the database that its registration names, whatever that name is, so an outpost_ base on the
-# cluster is taken to be this script's own.
+# The infobase name of the test base starts with this, and the script drops no base of another name. Dropping a base
+# also deletes the database that its registration names, whatever that name is, so an outpost_ base on the
+# 1C:Enterprise server is taken to be this script's own.
 $namePrefix = "outpost_"
 
 # The /Out log of the Designer. Each run of 1cv8.exe overwrites it; the script deletes it when it ends.
@@ -59,7 +59,7 @@ function New-Password {
     return -join $characters
 }
 
-# Writes lab.local.json for a cluster and a PostgreSQL on this machine, with new passwords.
+# Writes lab.local.json for a 1C:Enterprise server and a PostgreSQL on this machine, with new passwords.
 function New-LabFile([string] $Path) {
     $lab = [ordered] @{
         testBase = [ordered] @{
@@ -392,7 +392,7 @@ try {
     Write-Step ("Reading " + $labPath)
     if (-not (Test-Path -LiteralPath $labPath)) {
         New-LabFile $labPath
-        Write-Host "It was missing, so the script created it with the defaults for a cluster and a PostgreSQL on this machine, and generated passwords."
+        Write-Host "It was missing, so the script created it with the defaults for a 1C:Enterprise server and a PostgreSQL on this machine, and generated passwords."
     }
     $testBase = Read-LabFile $labPath
 

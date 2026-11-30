@@ -141,7 +141,7 @@ public sealed partial class OwnTokenWorkerTests
                 && (allowed.AccessMask & GenericAll) == GenericAll);
     }
 
-    // A connection line of a base on its cluster, which the test program answers with {"ready":true}.
+    // A connection line of a base on its 1C:Enterprise server, which the test program answers with {"ready":true}.
     private static WorkerConnectionLine Connection()
     {
         return new WorkerConnectionLine
