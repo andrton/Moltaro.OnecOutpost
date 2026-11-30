@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Moltaro.OnecOutpost.TestSupport.Loopback;
 
@@ -18,10 +19,36 @@ internal static class ServerSetup
         options.SigningKeyPem = SigningKeyPem;
     }
 
-    // A container with the signals and the server, whose options the test may change after the required ones are set.
-    public static ServiceProvider Create(Action<OutpostServerOptions>? configure = null)
+    // A container with the signals and the server, whose options the test may change after the required ones are set,
+    // and with the key source given, registered after the server. Built apart from any host, it has no
+    // IHostApplicationLifetime.
+    public static ServiceProvider Create(
+        Action<OutpostServerOptions>? configure = null,
+        IOutpostSigningKeySource? keySource = null)
     {
         ServiceCollection services = new();
+        Add(services, configure, keySource);
+
+        return services.BuildServiceProvider();
+    }
+
+    // An application with the same in its container, which has the IHostApplicationLifetime of its host. The test maps
+    // and starts what it needs.
+    public static WebApplication CreateApplication(
+        Action<OutpostServerOptions>? configure = null,
+        IOutpostSigningKeySource? keySource = null)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        Add(builder.Services, configure, keySource);
+
+        return builder.Build();
+    }
+
+    private static void Add(
+        IServiceCollection services,
+        Action<OutpostServerOptions>? configure,
+        IOutpostSigningKeySource? keySource)
+    {
         InProcessSignals.Add(services);
 
         services.AddOutpostServer(options =>
@@ -30,7 +57,10 @@ internal static class ServerSetup
             configure?.Invoke(options);
         });
 
-        return services.BuildServiceProvider();
+        if (keySource is not null)
+        {
+            services.AddSingleton<IOutpostSigningKeySource>(keySource);
+        }
     }
 
     private static string CreateSigningKeyPem()

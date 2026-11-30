@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moltaro.OnecOutpost.Protocol;
@@ -24,16 +25,27 @@ namespace Moltaro.OnecOutpost.TestSupport.Loopback;
 // options, starts from it, as TwoNodes does. In front of the endpoints, it can play a hop whose body limit refuses an
 // outcome with a bare 413 and an HTML page of its own.
 //
+// A node may instead take its signing key from an IOutpostSigningKeySource that the test gives, with SigningKeyPem left
+// null. Such a node may also be held by a module of the application, as a plug-in module of an application whose HTTP
+// surface is MVC controllers holds it: the server, the signals and the source are in a container of the module's own,
+// built apart from the application's and without an IHostApplicationLifetime, and the application serves the agents
+// from AgentsController, which it creates from that container, at /api/modules/outpost/agents. Nothing runs the hosted
+// services of the module, the purge among them.
+//
 // Every wait of a test on the node has a deadline, reached only when the node never does what the test waits for: on
 // loopback, every answer, every timer and every end of a request comes well within it. A test that reaches it fails
 // instead of hanging.
-internal sealed class LoopbackServer : IAsyncDisposable
+internal sealed partial class LoopbackServer : IAsyncDisposable
 {
     public const string Prefix = "/outpost";
 
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
     private readonly WebApplication _app;
+
+    // The container of the module that holds the server, disposed after the application; null when the application
+    // holds the server in its own container.
+    private readonly ServiceProvider? _module;
 
     // The requests of the agents that the node finished handling, in the order they ended, written by a middleware
     // around the endpoints and read by the tests that wait for the end of a request.
@@ -43,34 +55,36 @@ internal sealed class LoopbackServer : IAsyncDisposable
     // is none. A test sets it before it lets the agent send the requests it concerns.
     private readonly StrongBox<long?> _pathLimit;
 
-    // What another node of the same server starts with: the key in PEM and the change of the options.
-    private readonly string _signingKeyPem;
-
-    private readonly Action<OutpostServerOptions> _configure;
+    // What another node of the same server, and this one started again, start with.
+    private readonly NodeSetup _setup;
 
     private bool _stopped;
 
     private LoopbackServer(
         WebApplication app,
+        ServiceProvider? module,
         ChannelReader<EndedRequest> ended,
         StrongBox<long?> pathLimit,
-        string signingKeyPem,
-        Action<OutpostServerOptions> configure,
+        NodeSetup setup,
         FakeClock clock,
         MigratedSchema schema,
         OutpostServerOptions options)
     {
         _app = app;
+        _module = module;
         _ended = ended;
         _pathLimit = pathLimit;
-        _signingKeyPem = signingKeyPem;
-        _configure = configure;
+        _setup = setup;
         Clock = clock;
         Schema = schema;
         Options = options;
-        Server = app.Services.GetRequiredService<IOutpostServer>();
-        Signals = app.Services.GetRequiredService<ISignals>();
-        Address = new Uri(app.Urls.Single() + Prefix + "/");
+
+        IServiceProvider services = module ?? app.Services;
+        Server = services.GetRequiredService<IOutpostServer>();
+        Signals = services.GetRequiredService<ISignals>();
+
+        string prefix = setup.InModule ? "/" + AgentsController.Prefix : Prefix;
+        Address = new Uri(app.Urls.Single() + prefix + "/");
 
         // A body is sent with Expect: 100-continue only when the server asks for it: the wait for 100 Continue is
         // longer than every wait of a test.
@@ -91,7 +105,8 @@ internal sealed class LoopbackServer : IAsyncDisposable
     // The ISignals of the node, through which a test watches the keys that the node sets.
     public ISignals Signals { get; }
 
-    // The address of the endpoints, http://127.0.0.1:{port}/outpost/, so that v1/poll relative to it names a request.
+    // The address of the endpoints, http://127.0.0.1:{port}/outpost/, or /api/modules/outpost/agents/ in a module, so that
+    // v1/poll relative to it names a request.
     public Uri Address { get; }
 
     // The client of the test agents.
@@ -121,7 +136,7 @@ internal sealed class LoopbackServer : IAsyncDisposable
         Action<OutpostServerOptions> configure,
         CancellationToken cancellationToken)
     {
-        return StartNewAsync(postgres, schemaName, configure, null, cancellationToken);
+        return StartNewAsync(postgres, schemaName, WithSigningKeyPem(configure), null, cancellationToken);
     }
 
     // Starts a node that reaches the Signals host through the ISignals given, such as the client of RemoteSignals, which
@@ -133,37 +148,76 @@ internal sealed class LoopbackServer : IAsyncDisposable
         ISignals signals,
         CancellationToken cancellationToken)
     {
-        return StartNewAsync(postgres, schemaName, configure, signals, cancellationToken);
+        return StartNewAsync(postgres, schemaName, WithSigningKeyPem(configure), signals, cancellationToken);
     }
 
-    // Starts another node of the same server as this one, which may have stopped: on its store, with its signing key,
-    // its clock and the same change of the options, at a port of its own, reaching the Signals host through the ISignals
-    // given, which the test owns and disposes after the node. So a second node, and a node started again after a stop.
+    // Starts a node whose server takes its signing key from the source given, registered after the server, with
+    // SigningKeyPem left null. The test keeps the source to observe its calls.
+    public static Task<LoopbackServer> StartAsync(
+        PostgreSqlFixture postgres,
+        string schemaName,
+        IOutpostSigningKeySource keySource,
+        CancellationToken cancellationToken)
+    {
+        NodeSetup setup = new(null, keySource, _ => { }, InModule: false);
+
+        return StartNewAsync(postgres, schemaName, setup, null, cancellationToken);
+    }
+
+    // Starts a node that a module of the application holds, with the signing key from the source given, and whose agents
+    // AgentsController serves.
+    public static Task<LoopbackServer> StartInModuleAsync(
+        PostgreSqlFixture postgres,
+        string schemaName,
+        IOutpostSigningKeySource keySource,
+        CancellationToken cancellationToken)
+    {
+        NodeSetup setup = new(null, keySource, _ => { }, InModule: true);
+
+        return StartNewAsync(postgres, schemaName, setup, null, cancellationToken);
+    }
+
+    // Starts another node of the same server as this one, which may have stopped: on its store, with its signing key or
+    // its key source, its clock and the same change of the options, at a port of its own, reaching the Signals host
+    // through the ISignals given, which the test owns and disposes after the node. So a second node, and a node started
+    // again after a stop.
     public Task<LoopbackServer> StartAnotherAsync(ISignals signals, CancellationToken cancellationToken)
     {
-        return StartNodeAsync(Schema, Clock, _signingKeyPem, _configure, signals, cancellationToken);
+        return StartNodeAsync(Schema, Clock, _setup, signals, cancellationToken);
+    }
+
+    // Starts this node again after its stop, as its application starts again: as StartAnotherAsync does, but with an
+    // in-process SignalHost of its own, as a node that the test gave no ISignals has. The new node holds nothing in
+    // memory of the old one.
+    public Task<LoopbackServer> StartAgainAsync(CancellationToken cancellationToken)
+    {
+        return StartNodeAsync(Schema, Clock, _setup, null, cancellationToken);
+    }
+
+    // A node with a signing key made for it, given in the options.
+    private static NodeSetup WithSigningKeyPem(Action<OutpostServerOptions> configure)
+    {
+        using ECDsa signingKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        return new NodeSetup(signingKey.ExportPkcs8PrivateKeyPem(), null, configure, InModule: false);
     }
 
     private static async Task<LoopbackServer> StartNewAsync(
         PostgreSqlFixture postgres,
         string schemaName,
-        Action<OutpostServerOptions> configure,
+        NodeSetup setup,
         ISignals? signals,
         CancellationToken cancellationToken)
     {
         MigratedSchema schema = await MigratedSchema.CreateAsync(postgres, schemaName, cancellationToken);
 
-        using ECDsa signingKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        string signingKeyPem = signingKey.ExportPkcs8PrivateKeyPem();
-
-        return await StartNodeAsync(schema, new FakeClock(), signingKeyPem, configure, signals, cancellationToken);
+        return await StartNodeAsync(schema, new FakeClock(), setup, signals, cancellationToken);
     }
 
     private static async Task<LoopbackServer> StartNodeAsync(
         MigratedSchema schema,
         FakeClock clock,
-        string signingKeyPem,
-        Action<OutpostServerOptions> configure,
+        NodeSetup setup,
         ISignals? signals,
         CancellationToken cancellationToken)
     {
@@ -173,24 +227,42 @@ internal sealed class LoopbackServer : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
 
+        // The container of the server: the application's, or that of a module, which the module builds apart from it.
+        IServiceCollection serverServices = setup.InModule ? new ServiceCollection() : builder.Services;
+
         if (signals is null)
         {
-            InProcessSignals.Add(builder.Services);
+            InProcessSignals.Add(serverServices);
         }
         else
         {
-            builder.Services.AddSingleton(signals);
+            serverServices.AddSingleton(signals);
         }
 
-        builder.Services.AddOutpostServer(configured =>
+        serverServices.AddOutpostServer(configured =>
         {
             configured.ConnectionString = schema.ConnectionString;
             configured.Schema = schema.Name;
-            configured.SigningKeyPem = signingKeyPem;
+            configured.SigningKeyPem = setup.SigningKeyPem;
             configured.TimeProvider = clock;
-            configure(configured);
+            setup.Configure(configured);
             options = configured;
         });
+
+        if (setup.KeySource is not null)
+        {
+            serverServices.AddSingleton<IOutpostSigningKeySource>(setup.KeySource);
+        }
+
+        ServiceProvider? module = null;
+
+        if (setup.InModule)
+        {
+            module = serverServices.BuildServiceProvider();
+
+            builder.Services.AddControllers().AddApplicationPart(typeof(AgentsController).Assembly);
+            builder.Services.AddSingleton<IControllerActivator>(new ModuleControllerActivator(module));
+        }
 
         WebApplication app = builder.Build();
         Channel<EndedRequest> ended = Channel.CreateUnbounded<EndedRequest>();
@@ -234,16 +306,30 @@ internal sealed class LoopbackServer : IAsyncDisposable
                     "<html><head><title>413 Request Entity Too Large</title></head><body>Request Entity Too Large</body></html>");
             });
 
-            app.MapOutpostAgents(Prefix);
+            if (setup.InModule)
+            {
+                app.MapControllers();
+            }
+            else
+            {
+                app.MapOutpostAgents(Prefix);
+            }
+
             await app.StartAsync(cancellationToken);
         }
         catch
         {
             await app.DisposeAsync();
+
+            if (module is not null)
+            {
+                await module.DisposeAsync();
+            }
+
             throw;
         }
 
-        return new LoopbackServer(app, ended.Reader, pathLimit, signingKeyPem, configure, clock, schema, options!);
+        return new LoopbackServer(app, module, ended.Reader, pathLimit, setup, clock, schema, options!);
     }
 
     // A new agent with a pairing token of its own, not paired yet.
@@ -420,7 +506,20 @@ internal sealed class LoopbackServer : IAsyncDisposable
         await _app.StopAsync(cancellationToken);
     }
 
-    // The client goes first, so that a request a failed test left open ends and does not hold up the stop.
+    // Completes once the application has begun to stop: its stopping token is cancelled, which StopAsync does before the
+    // web server stops. The stopping token is the application's; a module that holds the server has none.
+    public async Task WaitForStoppingAsync(CancellationToken cancellationToken)
+    {
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using CancellationTokenRegistration registration = _app.Lifetime.ApplicationStopping.Register(
+            () => stopping.TrySetResult());
+
+        await stopping.Task.WaitAsync(Deadline, cancellationToken);
+    }
+
+    // The client goes first, so that a request a failed test left open ends and does not hold up the stop. The container
+    // of a module goes after the application that served from it.
     public async ValueTask DisposeAsync()
     {
         Client.Dispose();
@@ -431,5 +530,10 @@ internal sealed class LoopbackServer : IAsyncDisposable
         }
 
         await _app.DisposeAsync();
+
+        if (_module is not null)
+        {
+            await _module.DisposeAsync();
+        }
     }
 }
