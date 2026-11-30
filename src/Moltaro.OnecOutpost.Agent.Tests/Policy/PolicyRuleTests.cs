@@ -19,7 +19,7 @@ public sealed class PolicyRuleTests
     public void An_empty_server_is_refused_with_an_error_that_says_where_and_what()
     {
         const string Expected = """
-            bases[0].server: the value is empty; expected the 1C cluster address such as "srv-1c:1541", or remove "server" and "database" and give "file"
+            bases[0].server: the value is empty; expected the 1C:Enterprise server, with its port when it is not the default 1541, such as "srv-1c", or remove "server" and "database" and give "file"
             """;
 
         JsonObject policy = ValidPolicy();
@@ -279,13 +279,13 @@ public sealed class PolicyRuleTests
         string connection)
     {
         JsonObject policy = ValidPolicy();
-        JsonObject cluster = Owner(policy, "bases[0]");
-        cluster.Remove("server");
-        cluster.Remove("database");
+        JsonObject first = Owner(policy, "bases[0]");
+        first.Remove("server");
+        first.Remove("database");
 
         foreach ((string name, JsonNode? value) in JsonNode.Parse(connection)!.AsObject())
         {
-            cluster[name] = value?.DeepClone();
+            first[name] = value?.DeepClone();
         }
 
         AgentPolicyException exception = Assert.Throws<AgentPolicyException>(
@@ -424,7 +424,8 @@ public sealed class PolicyRuleTests
         Assert.Matches(@"\bcolumn 13\b", exception.Message);
     }
 
-    // Two bases, so that a path can name the second: one on a cluster with both modes, one in a folder that is only read.
+    // Two bases, so that a path can name the second: one on a 1C:Enterprise server with both modes, one in an infobase
+    // folder that is only read.
     private static JsonObject ValidPolicy()
     {
         return new JsonObject

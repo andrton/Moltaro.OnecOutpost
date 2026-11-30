@@ -43,7 +43,7 @@ internal static class LabWorkers
             typicalBase.WriteSafeMode);
     }
 
-    // The part of a 1C connection string that names a base on a cluster.
+    // The part of a 1C connection string that names a base on a 1C:Enterprise server.
     public static string Location(string server, string database)
     {
         return $"Srvr=\"{server}\";Ref=\"{database}\";";

@@ -7,7 +7,8 @@ namespace Moltaro.OnecOutpost.ComWorker;
 // accident.
 internal sealed class WorkerConnection
 {
-    // The part of a 1C connection string that names the base, for a cluster or for a file base, ended with its ";".
+    // The part of a 1C connection string that names the base, on a 1C:Enterprise server or in an infobase folder, ended
+    // with its ";".
     public required string Location { get; init; }
 
     public required string User { get; init; }

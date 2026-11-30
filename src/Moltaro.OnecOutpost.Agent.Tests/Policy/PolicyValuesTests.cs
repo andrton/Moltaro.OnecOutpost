@@ -38,13 +38,13 @@ public sealed class PolicyValuesTests
         Assert.Equal(TimeSpan.FromSeconds(30), policy.RetryDelayMax);
         Assert.Equal(2, policy.Bases.Count);
 
-        AgentBasePolicy cluster = policy.Bases[0];
-        Assert.Equal("accounting", cluster.Key);
-        Assert.Equal("srv-1c:1541", cluster.Server);
-        Assert.Equal("accounting", cluster.Database);
-        Assert.Null(cluster.File);
-        Assert.Equal(new AgentModePolicy("outpost-read", 1, TimeSpan.FromMinutes(10), SafeMode: true, WorkerAccount: null), cluster.Read);
-        Assert.Equal(new AgentModePolicy("outpost-write", 1, TimeSpan.FromMinutes(10), SafeMode: true, WorkerAccount: null), cluster.Write);
+        AgentBasePolicy server = policy.Bases[0];
+        Assert.Equal("accounting", server.Key);
+        Assert.Equal("srv-1c:1541", server.Server);
+        Assert.Equal("accounting", server.Database);
+        Assert.Null(server.File);
+        Assert.Equal(new AgentModePolicy("outpost-read", 1, TimeSpan.FromMinutes(10), SafeMode: true, WorkerAccount: null), server.Read);
+        Assert.Equal(new AgentModePolicy("outpost-write", 1, TimeSpan.FromMinutes(10), SafeMode: true, WorkerAccount: null), server.Write);
 
         AgentBasePolicy file = policy.Bases[1];
         Assert.Equal("warehouse-file", file.Key);

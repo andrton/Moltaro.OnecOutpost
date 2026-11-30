@@ -59,10 +59,11 @@ You need:
 
 - **A Windows machine** that can run x64 programs and uses a Windows version supported by .NET 10. The programs
   carry their own .NET runtimes.
-- **The 1C:Enterprise platform of exactly the version of the 1C cluster**, installed on that machine with its COM
-  connector, `comcntr.dll` in the platform's `bin` folder. A connector of another version does not connect. The oldest
-  version supported is 8.3.17.1851. For a file base, the version that the base is opened with.
-- **A route to the 1C cluster**, as any 1C client of the network has, or to the folder of a file base.
+- **The 1C:Enterprise platform of exactly the version of the 1C:Enterprise server**, installed on that machine with
+  its COM connector, `comcntr.dll` in the platform's `bin` folder. A connector of another version does not connect.
+  The oldest version supported is 8.3.17.1851. For a file base, the version that the base is opened with.
+- **A route to the 1C:Enterprise server**, as any 1C client of the network has, or to the infobase folder of a file
+  base.
 - **A route to the server over HTTPS**, usually on port 443, directly or through an HTTP proxy. A proxy that asks for
   authentication is not supported: the agent offers a proxy no credentials, so that nothing on the path can relay
   them, and it is not connected through such a proxy. A proxy that opens TLS works when Windows trusts its
@@ -211,23 +212,23 @@ One that it registered now:
 ```
 
 It registers a connector only when exactly one version of that bitness is installed, since the connector has to match
-the version of the 1C cluster and the console cannot know which that is. With several versions it registers none and
-names each with the command that registers it:
+the version of the 1C:Enterprise server and the console cannot know which that is. With several versions it registers
+none and names each with the command that registers it:
 
 ```text
-64-bit: none is registered, and the connector has to match the version of the 1C cluster, so register that one:
+64-bit: none is registered, and the connector has to match the version of the 1C:Enterprise server, so register that one:
 <version>: C:\Windows\System32\regsvr32.exe "C:\Program Files\1cv8\<version>\bin\comcntr.dll"
 ```
 
-Run the line of the cluster's version yourself, in the same PowerShell, then run `connector register` again to see it
-registered. A platform installed outside the two `1cv8` folders is found only once it is registered; register its
-`comcntr.dll` with `regsvr32.exe` in the same way.
+Run the line of the version of the 1C:Enterprise server yourself, in the same PowerShell, then run `connector register`
+again to see it registered. A platform installed outside the two `1cv8` folders is found only once it is registered;
+register its `comcntr.dll` with `regsvr32.exe` in the same way.
 
 ### When it fails
 
 | Line | Cause | Remedy |
 | --- | --- | --- |
-| `64-bit: none is registered or installed.` | No platform of that bitness is in the `1cv8` folders | Fine when the other bitness has a connector. Otherwise install the platform of the cluster's version |
+| `64-bit: none is registered or installed.` | No platform of that bitness is in the `1cv8` folders | Fine when the other bitness has a connector. Otherwise install the platform of the version of the 1C:Enterprise server |
 | `64-bit: regsvr32 ended with {code}, {kind}, for {path}.` | `regsvr32` refused the file: `bad arguments`, `OleInitialize failed`, `loading the DLL failed`, `no DllRegisterServer in the DLL` or `DllRegisterServer failed` | Usually a damaged or incomplete installation of the platform: repair it, then run the command again |
 | `64-bit: regsvr32 ended with 0, yet HKLM shows no registration of {path}.` | The registration did not reach the classes of the machine | Run the command again from PowerShell run as administrator |
 
@@ -235,7 +236,7 @@ Then the command ends with one of:
 
 ```text
 RegistrationFailed (18): regsvr32 registered no 64-bit connector, as the line of each says; run connector register again once the cause is removed
-ConnectorNotRegistered (17): no bitness has a COM connector registered, so the agent can start no COM worker; register the copy that matches the version of the 1C cluster
+ConnectorNotRegistered (17): no bitness has a COM connector registered, so the agent can start no COM worker; register the copy that matches the version of the 1C:Enterprise server
 ```
 
 ## The local policy
@@ -246,7 +247,7 @@ before them.
 
 ### A client-server base
 
-A whole policy for the test base on a 1C cluster, read and written, with Writes outside safe mode:
+A whole policy for the test base on a 1C:Enterprise server, read and written, with Writes outside safe mode:
 
 ```json
 {
@@ -257,7 +258,7 @@ A whole policy for the test base on a 1C cluster, read and written, with Writes 
   "bases": [
     {
       "key": "test",
-      "server": "<cluster host>:1541",
+      "server": "<1C:Enterprise server>",
       "database": "outpost_test",
       "read": { "account": "outpost-read", "workers": 1, "runLimit": "00:10:00" },
       "write": { "account": "outpost-write", "workers": 1, "runLimit": "00:10:00", "safeMode": false, "workerAccount": "outpost-worker" }
@@ -275,7 +276,7 @@ A whole policy for a file base, read and written in safe mode, without a proxy, 
   "bases": [
     {
       "key": "test-file",
-      "file": "<folder of the file base>",
+      "file": "<infobase folder>",
       "read": { "account": "outpost-read" },
       "write": { "account": "outpost-write" }
     }
@@ -298,8 +299,8 @@ to a file base.
 | `requestTimeout` | top | How long the agent waits for an answer of the server to `pair` or to an outcome, and for the body of a poll answer. From `00:00:10` to `01:00:00`; `00:05:00` when absent |
 | `bases` | top | At least one base and at most 256, each key once |
 | `key` | base | The base key that the application uses |
-| `server`, `database` | base | The 1C cluster, with its port when it is not the default, and the name of the base on it. Either both, or `file` |
-| `file` | base | The folder of a file base. Either this, or `server` and `database` |
+| `server`, `database` | base | The 1C:Enterprise server, with its port when it is not the default 1541, and the infobase name on it: `Srvr` and `Ref` of a 1C connection string. Either both, or `file` |
+| `file` | base | The infobase folder of a file base: `File` of a 1C connection string. Either this, or `server` and `database` |
 | `read` | base | Required: the read mode |
 | `write` | base | Only when the base may be written. Without it, every Write of the base is refused |
 | `account` | mode | The 1C account of the mode. Its password is written with `secret` |
@@ -314,7 +315,7 @@ comma makes the whole file invalid, and then the agent serves nothing. The reaso
 expected there, and never repeats a value of the file, which may hold a secret, for example:
 
 ```text
-policy.json is not valid: bases[0].server: the value is empty; expected the 1C cluster address such as "srv-1c:1541", or remove "server" and "database" and give "file"
+policy.json is not valid: bases[0].server: the value is empty; expected the 1C:Enterprise server, with its port when it is not the default 1541, such as "srv-1c", or remove "server" and "database" and give "file"
 ```
 
 ### Writing and editing the file
@@ -329,7 +330,7 @@ $policy = "$env:ProgramData\Moltaro.OnecOutpost\policy.json"
 @'
 {
   "bases": [
-    { "key": "test", "server": "<cluster host>:1541", "database": "outpost_test", "read": { "account": "outpost-read" } }
+    { "key": "test", "server": "<1C:Enterprise server>", "database": "outpost_test", "read": { "account": "outpost-read" } }
   ]
 }
 '@ | Set-Content -Path $policy -Encoding utf8
@@ -556,7 +557,7 @@ Passed: the registered connector with which the workers start, and every other c
 | Reason | Remedy |
 | --- | --- |
 | `none is registered; 64-bit: {path}, {version}; register it with connector register` | Run `connector register` |
-| `none is registered or installed` | Install the platform of the cluster's version |
+| `none is registered or installed` | Install the platform of the version of the 1C:Enterprise server |
 
 Without a connector no worker starts, so the lines `Connection`, `Subscriptions`, `ReadRights` and `WorkerStart` are
 not checked.
@@ -569,12 +570,12 @@ line says `opened as {user} ({full name})`.
 
 | Reason | Cause | Remedy |
 | --- | --- | --- |
-| `1C opened no session: {1C's reason}` | 1C refused the session: a wrong password, an account without the right "External connection", a cluster that does not answer, a connector of another version, no free licence | Act on 1C's reason; write a password again with `secret {key} read` or `write`. 1C writes its reason in the language of the Windows account |
+| `1C opened no session: {1C's reason}` | 1C refused the session: a wrong password, an account without the right "External connection", a 1C:Enterprise server that does not answer, a connector of another version, no free licence | Act on 1C's reason; write a password again with `secret {key} read` or `write`. 1C writes its reason in the language of the Windows account |
 | `1C opened no session: the worker gave no reason` | The worker ended before it reported | Run `check` again; reinstall when it persists |
-| `1C opened no session within {runLimit}, the mode's runLimit` | 1C took longer than the `runLimit` of the mode to open. The first connection of a Windows account that never used 1C can take tens of seconds | Look at the cluster; raise `runLimit` if it is short |
+| `1C opened no session within {runLimit}, the mode's runLimit` | 1C took longer than the `runLimit` of the mode to open. The first connection of a Windows account that never used 1C can take tens of seconds | Look at the 1C:Enterprise server; raise `runLimit` if it is short |
 | `{program} did not start: {message} (Windows error {code})` | The worker program could not start | Run `install` again from the archive |
 | `the script of the check ended {kind} {code}: {error text}` | The base opened, but the script of the check failed, for example because the executor could not be opened in it | Act on the text |
-| `the script of the check did not end within {runLimit}` | 1C did not answer in time | Look at the cluster's load |
+| `the script of the check did not end within {runLimit}` | 1C did not answer in time | Look at the load of the 1C:Enterprise server |
 | `the session's user is {user}, not {account} of the policy` | 1C opened the session as another user | Check `account` in the policy and the user in the base |
 | `the base has no users, so every connection has every right` | Anybody opens such a base with every right | Create the users of the base |
 

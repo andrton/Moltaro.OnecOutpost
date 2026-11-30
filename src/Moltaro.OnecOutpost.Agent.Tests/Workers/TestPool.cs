@@ -10,10 +10,10 @@ using Moltaro.OnecOutpost.TestSupport.FakeWorkers;
 namespace Moltaro.OnecOutpost.Agent.Tests.Workers;
 
 // A WorkerPool over the fake workers, with the fake clock at TestTimes.Start and the operation list of a data folder in
-// memory. Its policy, unless a test gives another, holds accounting on a cluster, read and written, and warehouse in a
-// folder, only read; a Read has a run limit of one minute and a Write one of two, so that a test tells the run limit
-// of one mode from the other's. The fake's opens that answer give their answer at once, so those opens have ended when
-// Open returns.
+// memory. Its policy, unless a test gives another, holds accounting on a 1C:Enterprise server, read and written, and
+// warehouse in an infobase folder, only read; a Read has a run limit of one minute and a Write one of two, so that a
+// test tells the run limit of one mode from the other's. The fake's opens that answer give their answer at once, so
+// those opens have ended when Open returns.
 internal sealed class TestPool : IAsyncDisposable
 {
     public static readonly TimeSpan ReadLimit = TimeSpan.FromMinutes(1);

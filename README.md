@@ -261,7 +261,7 @@ It is a tunnel, not an API for 1C. It has two commands, Read and Write, and it k
 nothing of the objects of any 1C configuration. It does not replace the 1C client and it
 does not touch the database of 1C directly.
 
-Supported: 1C:Enterprise 8.3.17.1851 and later, client-server and file databases, with the
+Supported: 1C:Enterprise 8.3.17.1851 and later, client-server and file infobases, with the
 COM connector of the same version installed on the agent machine. The agent runs on
 Windows; the server runs wherever .NET runs.
 

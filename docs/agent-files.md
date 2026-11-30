@@ -108,7 +108,7 @@ and opens a fresh `OutpostExecutor.epf` object for each command in its one COM s
 
 | Stream | Line | When |
 | --- | --- | --- |
-| Input | `{"location":"Srvr=\"srv:1541\";Ref=\"base\";","user":"outpost-read","password":"…","safeMode":true,"executor":"C:\\Outpost\\OutpostExecutor.epf"}` | First line only. `location` is the connection string up to the account details, with `Srvr` and `Ref` for a cluster or `File` for a file base. The worker adds the quoted user and password. |
+| Input | `{"location":"Srvr=\"srv:1541\";Ref=\"base\";","user":"outpost-read","password":"…","safeMode":true,"executor":"C:\\Outpost\\OutpostExecutor.epf"}` | First line only. `location` is the connection string up to the account details, with `Srvr` and `Ref` for a base on a 1C:Enterprise server or `File` for a file base. The worker adds the quoted user and password. |
 | Output | `{"ready":true}` | The session opened. |
 | Output | `{"ready":false}` | The session failed to open. The worker writes and flushes the failure diagnostic to standard error first, then writes this line and exits with 2. |
 | Input | `{"script":"Result = 1;","parameters":{},"callerKey":null,"outcomeLimit":16777216}` | Each command. `parameters` is passed to the executor as received. `callerKey` is a string or `null`. `outcomeLimit` is the byte limit passed to the executor. |

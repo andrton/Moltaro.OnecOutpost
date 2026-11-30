@@ -8,10 +8,10 @@ namespace Moltaro.OnecOutpost.Console.Tests.ConnectorRegister;
 // connector register: after the elevation, one
 // line per finding of the finder, 64 bits first. A bitness with a connector registered is said to be; one without it
 // and with exactly one copy installed gets that copy registered by the regsvr32 of its bitness, and the finder is read
-// again; with several copies none is registered, since the connector has to match the version of the 1C cluster, and
-// each is named with the command that registers it; with none, so it says. The exit is RegistrationFailed when a run of
-// regsvr32 failed or HKLM shows nothing after it, else ConnectorNotRegistered when no bitness ends with a connector
-// registered, else Success.
+// again; with several copies none is registered, since the connector has to match the version of the 1C:Enterprise
+// server, and each is named with the command that registers it; with none, so it says. The exit is RegistrationFailed
+// when a run of regsvr32 failed or HKLM shows nothing after it, else ConnectorNotRegistered when no bitness ends with a
+// connector registered, else Success.
 public sealed class ConnectorRegisterTests
 {
     private readonly TestMachine _machine = new();
@@ -60,7 +60,7 @@ public sealed class ConnectorRegisterTests
         Assert.Contains(lines, line =>
             line.StartsWith("64-bit: ", StringComparison.Ordinal)
             && line.Contains(
-                "none is registered, and the connector has to match the version of the 1C cluster, so register that one:",
+                "none is registered, and the connector has to match the version of the 1C:Enterprise server, so register that one:",
                 StringComparison.Ordinal));
         Assert.Contains($"8.3.24.1691: {_machine.Registration.CommandOf(ConnectorBitnessEnum.X64, older.Path)}", lines);
         Assert.Contains($"8.3.27.1859: {_machine.Registration.CommandOf(ConnectorBitnessEnum.X64, newer.Path)}", lines);

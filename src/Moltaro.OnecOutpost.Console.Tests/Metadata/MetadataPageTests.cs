@@ -154,7 +154,7 @@ public sealed class MetadataPageTests : IDisposable
     [Fact]
     public async Task A_session_that_does_not_reopen_records_every_page_left_and_common_as_failed_with_the_reason_of_its_open()
     {
-        const string Diagnostics = "No session opened: the cluster refused the connection";
+        const string Diagnostics = "No session opened: the 1C:Enterprise server refused the connection";
         Accounting.LosesConnection("Document.GoodsReceipt");
         _metadata.SessionOf("accounting").RefuseOpenFrom(2, Diagnostics);
 

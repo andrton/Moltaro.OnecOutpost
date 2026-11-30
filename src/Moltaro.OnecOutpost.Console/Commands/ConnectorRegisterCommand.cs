@@ -8,9 +8,9 @@ namespace Moltaro.OnecOutpost.Console.Commands;
 // connector register: elevation, then one line for each finding of the finder, 64 bits first. A bitness without a
 // registered connector and with one copy installed gets that copy registered by the regsvr32 of its bitness, and the
 // finder, which reads HKLM as the service sees it, says whether it took; with several copies none is registered, since
-// the connector has to match the version of the 1C cluster, and each is named with the command that registers it. The
-// exit is RegistrationFailed when a run of regsvr32 failed, else ConnectorNotRegistered when no bitness ends with a
-// registered connector, else Success.
+// the connector has to match the version of the 1C:Enterprise server, and each is named with the command that registers
+// it. The exit is RegistrationFailed when a run of regsvr32 failed, else ConnectorNotRegistered when no bitness ends
+// with a registered connector, else Success.
 internal sealed class ConnectorRegisterCommand : AsyncCommand<EmptyCommandSettings>
 {
     private readonly IAnsiConsole _console;
@@ -55,7 +55,7 @@ internal sealed class ConnectorRegisterCommand : AsyncCommand<EmptyCommandSettin
             else if (finding.Unregistered.Count > 1)
             {
                 _console.WriteLine(
-                    $"{bits}: none is registered, and the connector has to match the version of the 1C cluster, so register that one:");
+                    $"{bits}: none is registered, and the connector has to match the version of the 1C:Enterprise server, so register that one:");
 
                 foreach (ConnectorFile each in finding.Unregistered)
                 {
@@ -79,7 +79,7 @@ internal sealed class ConnectorRegisterCommand : AsyncCommand<EmptyCommandSettin
         {
             throw new CommandEndException(
                 ConsoleExitCodes.ConnectorNotRegistered,
-                "no bitness has a COM connector registered, so the agent can start no COM worker; register the copy that matches the version of the 1C cluster");
+                "no bitness has a COM connector registered, so the agent can start no COM worker; register the copy that matches the version of the 1C:Enterprise server");
         }
 
         return ConsoleExitCodes.Success;

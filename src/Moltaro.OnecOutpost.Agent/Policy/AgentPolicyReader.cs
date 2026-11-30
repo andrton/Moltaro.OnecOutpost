@@ -54,13 +54,13 @@ internal static class AgentPolicyReader
         "a base key of 1 to 64 characters, each one of a-z 0-9 - _ ., the first a letter or a digit, such as \"accounting\"";
 
     private const string ServerRule =
-        "the 1C cluster address such as \"srv-1c:1541\", or remove \"server\" and \"database\" and give \"file\"";
+        "the 1C:Enterprise server, with its port when it is not the default 1541, such as \"srv-1c\", or remove \"server\" and \"database\" and give \"file\"";
 
     private const string DatabaseRule =
-        "the name of the database on the 1C cluster, such as \"accounting\", or remove \"server\" and \"database\" and give \"file\"";
+        "the infobase name on the 1C:Enterprise server, such as \"accounting\", or remove \"server\" and \"database\" and give \"file\"";
 
     private const string FileRule =
-        "the folder of the file database, such as \"D:\\\\1C\\\\Warehouse\", or remove \"file\" and give \"server\" and \"database\"";
+        "the infobase folder, such as \"D:\\\\1C\\\\Warehouse\", or remove \"file\" and give \"server\" and \"database\"";
 
     private static readonly TimeSpan DefaultRetryDelayMax = TimeSpan.FromSeconds(30);
 
@@ -317,26 +317,26 @@ internal static class AgentPolicyReader
             throw MissingMember($"{path}.key", BaseKeyRule);
         }
 
-        // A base is either on a cluster, with server and database, or in a folder, with file.
+        // A base is either on a 1C:Enterprise server, with server and database, or in an infobase folder, with file.
         if (file is not null && (server is not null || database is not null))
         {
             throw new AgentPolicyException(
                 $"{path}.file",
-                "the base has \"file\" and also \"server\" or \"database\"; expected either \"server\" and \"database\" for a base on a 1C cluster, or \"file\" for a file database, not both");
+                "the base has \"file\" and also \"server\" or \"database\"; expected either \"server\" and \"database\" for an infobase on a 1C:Enterprise server, or \"file\" for a file infobase, not both");
         }
 
         if (file is null && server is null)
         {
             throw MissingMember(
                 $"{path}.server",
-                "the 1C cluster address such as \"srv-1c:1541\", with \"database\", or \"file\" instead for a file database");
+                "the 1C:Enterprise server, with its port when it is not the default 1541, such as \"srv-1c\", together with \"database\", or \"file\" instead for a file infobase");
         }
 
         if (file is null && database is null)
         {
             throw MissingMember(
                 $"{path}.database",
-                "the name of the database on the 1C cluster, such as \"accounting\", or remove \"server\" and give \"file\"");
+                "the infobase name on the 1C:Enterprise server, such as \"accounting\", or remove \"server\" and give \"file\"");
         }
 
         if (read is null)

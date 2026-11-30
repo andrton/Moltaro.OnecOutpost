@@ -84,7 +84,7 @@ public sealed class StartPolicyTests
         Assert.Matches(@"\bcolumn 3\b", error);
     }
 
-    // Decoded leniently, the byte 0xFF in the folder of the base would become U+FFFD and the file a valid policy. The
+    // Decoded leniently, the byte 0xFF in the infobase folder would become U+FFFD and the file a valid policy. The
     // fault is the file as a whole, so the error names no member.
     [Fact]
     public void Bytes_that_are_not_UTF8_make_the_policy_invalid_with_an_empty_path()
