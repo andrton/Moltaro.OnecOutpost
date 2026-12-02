@@ -1,8 +1,8 @@
 namespace Moltaro.OnecOutpost.Server;
 
 /// <summary>
-/// The server of the tunnel, as an application uses it: it pairs agents, lists and revokes them, releases base keys,
-/// and runs Read and Write commands in the bases that the agents serve.
+/// The server of the tunnel, as an application uses it: it pairs agents, lists, renames and revokes them, releases
+/// base keys, and runs Read and Write commands in the bases that the agents serve.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -93,6 +93,42 @@ public interface IOutpostServer
     /// Reported by the task: <paramref name="cancellationToken"/> was cancelled.
     /// </exception>
     Task<IReadOnlyList<OutpostAgent>> GetAgentsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Renames an agent: gives it a new display name, and changes nothing else.
+    /// </summary>
+    /// <param name="agentId">The identity of the agent.</param>
+    /// <param name="agentName">
+    /// The new name, by the rule of the name that <see cref="CreatePairingTokenAsync"/> takes: 1 to 100 characters of
+    /// any kind but control characters, counted as UTF-16 code units, with no white space at the start or the end, and
+    /// no lone surrogate. The name is taken as it is, not trimmed. Names need not be unique.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>
+    /// <see langword="true"/> when the agent has the new name; <see langword="false"/> when there is no such agent, or
+    /// it is revoked, and nothing changes.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// A pending or a paired agent can be renamed; a revoked agent keeps the name it had. A name equal to the current
+    /// one gives <see langword="true"/>.
+    /// </para>
+    /// <para>
+    /// The name is a label for people. It is not part of the protocol, so the agent never learns it, and renaming
+    /// changes no token, poll, base or command of the agent. <see cref="GetAgentsAsync"/> shows the new name on every
+    /// node once the call has returned.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown by the call: <paramref name="agentName"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown by the call: <paramref name="agentName"/> breaks the rule of agent names.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// Reported by the task: <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
+    Task<bool> RenameAgentAsync(Guid agentId, string agentName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Revokes an agent: from then on its requests are refused and its polls take nothing, and the base keys it held

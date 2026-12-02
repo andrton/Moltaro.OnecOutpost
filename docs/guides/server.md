@@ -125,7 +125,7 @@ dotnet run --project Moltaro.OnecOutpost.Samples
 ```
 
 It generates a signing key for this run, migrates the `outpost` schema, and binds to a
-free loopback port. It prints the pending registration, reports `NotHeld` when
+free loopback port. It prints the pending registration, renames it, reports `NotHeld` when
 releasing `accounting`, then revokes the registration and returns `Refused unknown-base`
 for the Read. It is a short example of embedding and managing the server. The shell
 session above shows how to run a command through a paired agent.
@@ -187,6 +187,10 @@ Console.WriteLine(token);
 IReadOnlyList<OutpostAgent> agents = await server.GetAgentsAsync();
 OutpostAgent created = agents.Single(agent => agent.Id == token.AgentId);
 Console.WriteLine($"The server knows {agents.Count} agents; the new one is {created.State}.");
+
+// The name is a label for people. Renaming changes nothing else of the agent; a revoked agent keeps its name.
+bool renamed = await server.RenameAgentAsync(token.AgentId, "Sample agent of the warehouse");
+Console.WriteLine($"Renaming the new agent: {renamed}.");
 
 // A base key belongs to the first agent that declares it. Releasing it lets another agent take it, once the agent
 // that holds it no longer declares it; here no agent has declared it.
@@ -368,7 +372,12 @@ ranges include their endpoints.
    the next agent to declare it can take it, and `NotHeld` means it was already free.
    If this is the old agent's last base, revoke that agent to free the key. Its local
    policy requires at least one base.
-4. To remove an agent's access, call `RevokeAgentAsync`. This also frees its held keys
+4. To change the display name of a pending or paired agent, call `RenameAgentAsync` with
+   its ID and the new name, which follows the rule of `CreatePairingTokenAsync`. It
+   returns `false` for an unknown or revoked agent and changes nothing then. The name is
+   only a label: the agent never sees it, and its token, bases and commands stay as
+   they are.
+5. To remove an agent's access, call `RevokeAgentAsync`. This also frees its held keys
    and invalidates an unused token, if any. A revoked agent stays in the list and
    requires a fresh pairing to work again. A Write already taken can end as
    `Unknown` with `revoked`. Check its effect before issuing a new one.
