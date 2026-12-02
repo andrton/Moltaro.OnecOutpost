@@ -55,6 +55,10 @@ IReadOnlyList<OutpostAgent> agents = await server.GetAgentsAsync();
 OutpostAgent created = agents.Single(agent => agent.Id == token.AgentId);
 Console.WriteLine($"The server knows {agents.Count} agents; the new one is {created.State}.");
 
+// The name is a label for people. Renaming changes nothing else of the agent; a revoked agent keeps its name.
+bool renamed = await server.RenameAgentAsync(token.AgentId, "Sample agent of the warehouse");
+Console.WriteLine($"Renaming the new agent: {renamed}.");
+
 // A base key belongs to the first agent that declares it. Releasing it lets another agent take it, once the agent
 // that holds it no longer declares it; here no agent has declared it.
 OutpostReleaseResultEnum released = await server.ReleaseBaseAsync("accounting");

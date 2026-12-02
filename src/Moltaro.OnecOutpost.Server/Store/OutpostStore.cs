@@ -352,6 +352,23 @@ internal sealed class OutpostStore
         return agents;
     }
 
+    // Gives the agent the name while it is not Revoked, in one statement. True when the agent has the name now, also
+    // when it had it already: PostgreSQL counts every row the update matched. A rename that waits for a revocation of
+    // the agent reads its row again once the revocation commits, and then changes nothing. A poll updates other columns
+    // of the row, so neither loses the change of the other.
+    public async Task<bool> RenameAgentAsync(Guid agentId, string agentName, CancellationToken cancellationToken)
+    {
+        int renamed = await InTransactionAsync(
+            context => context.Agents
+                .Where(agent => agent.Id == agentId && agent.State != OutpostAgentStateEnum.Revoked)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(agent => agent.Name, agentName),
+                    cancellationToken),
+            cancellationToken);
+
+        return renamed == 1;
+    }
+
     // Deletes the agent's token, makes it Revoked, frees its keys and ends its commands with no outcome, in one short
     // transaction in the order of locks. True when the call made the agent Revoked, and only then are commands ended:
     // those that no poll took as Refused `revoked`, the taken ones as rule 3 says, Unknown `revoked` for a Write and

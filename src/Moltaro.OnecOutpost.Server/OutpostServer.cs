@@ -13,7 +13,7 @@ namespace Moltaro.OnecOutpost.Server;
 
 // The IOutpostServer that AddOutpostServer registers. Each member checks its arguments, in the order of the rules of
 // names, and then its token: a token that is cancelled already gives a cancelled task before the store is opened. The
-// members of pairing, the list of agents, revocation and release give what the store gives.
+// members of pairing, the list of agents, renaming, revocation and release give what the store gives.
 //
 // A Read or a Write finds the command that its caller key names, or creates a signed one for the agent that holds its
 // base, and then waits for its outcome (concept rules 4, 6, 7, 11, 12). Nodes share nothing in memory (principle 6): a
@@ -66,6 +66,14 @@ internal sealed class OutpostServer : IOutpostServer
         cancellationToken.ThrowIfCancellationRequested();
 
         return await _store.ListAgentsAsync(cancellationToken);
+    }
+
+    // The name is in the store alone: no signal, since neither the agent nor a waiting call reads it.
+    public Task<bool> RenameAgentAsync(Guid agentId, string agentName, CancellationToken cancellationToken)
+    {
+        OutpostNames.CheckAgentName(agentName, nameof(agentName));
+
+        return RenameAgentCoreAsync(agentId, agentName, cancellationToken);
     }
 
     // The calls that wait for the commands that the revocation ended learn of it once it is committed (rule 13).
@@ -155,6 +163,16 @@ internal sealed class OutpostServer : IOutpostServer
         string token = new OutpostPairingTokenText(agentId, secret, signingKey.Fingerprint).Write();
 
         return new OutpostPairingToken(agentId, token, expiresAt);
+    }
+
+    private async Task<bool> RenameAgentCoreAsync(
+        Guid agentId,
+        string agentName,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return await _store.RenameAgentAsync(agentId, agentName, cancellationToken);
     }
 
     private async Task<OutpostReleaseResultEnum> ReleaseBaseCoreAsync(
