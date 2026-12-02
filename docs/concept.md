@@ -531,6 +531,7 @@ These types and methods are in the `Moltaro.OnecOutpost.Server` package. See
   - `CreatePairingTokenAsync` creates an `OutpostPairingToken`;
   - `GetAgentsAsync` lists the agents as `OutpostAgent`, with their bases as
     `OutpostBase`;
+  - `RenameAgentAsync` changes the display name of an agent that is not revoked;
   - `RevokeAgentAsync` revokes an agent;
   - `ReleaseBaseAsync` releases a base key;
   - `ReadAsync` and `WriteAsync` take an `OutpostReadRequest` or an

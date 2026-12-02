@@ -7,9 +7,9 @@ across nodes.
 
 ## Start here
 
-- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/agent.md).
-- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/server.md).
-- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/scripts.md).
+- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md).
+- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/server.md).
+- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/scripts.md).
 
 ## Status
 
@@ -32,7 +32,7 @@ The server pairs agents, holds their polls and runs commands through them.
 agent pairs over HTTP with a pairing token, its signed polls are authenticated, and each
 newer poll records the agent's lease, its bases and its claims of base keys, and is
 answered with the commands it takes, or without commands when its hold ends. The
-application creates pairing tokens, lists and revokes agents and releases base keys, and
+application creates pairing tokens, lists, renames and revokes agents and releases base keys, and
 every node purges the tokens that expired unused, with their pending agents, and the
 ended commands after `OutcomeRetention`.
 
@@ -216,8 +216,8 @@ start the shell, pair an agent, run Read and Write, and see their outcomes.
 The sample in `src/Moltaro.OnecOutpost.Samples` shows how an ASP.NET Core application
 embeds the server. It runs with `dotnet run`, takes a PostgreSQL connection string from
 the environment variable `OUTPOST_SAMPLE_POSTGRES`, applies the migrations, maps the
-endpoints, creates a pairing token, lists the agents, releases a base key, revokes the new
-agent, and runs a Read in a base that no agent holds, which ends as Refused with
+endpoints, creates a pairing token, lists the agents, renames the new agent, releases a
+base key, revokes the new agent, and runs a Read in a base that no agent holds, which ends as Refused with
 `unknown-base`.
 
 ## Measured latency
@@ -300,19 +300,19 @@ Windows job runs those tests.
 
 ## Packages and downloads
 
-The [Moltaro.OnecOutpost.Server 0.2.0 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/0.2.0)
+The [Moltaro.OnecOutpost.Server 0.2.1 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/0.2.1)
 includes the protocol assembly. Add it to your ASP.NET Core project with this command.
 
 ```bash
-dotnet add package Moltaro.OnecOutpost.Server --version 0.2.0
+dotnet add package Moltaro.OnecOutpost.Server --version 0.2.1
 ```
 
-Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.0/Moltaro.OnecOutpost-0.2.0-win.zip)
-and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.0/Moltaro.OnecOutpost-0.2.0-win.zip.sha256)
-from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v0.2.0).
+Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.1/Moltaro.OnecOutpost-0.2.1-win.zip)
+and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.1/Moltaro.OnecOutpost-0.2.1-win.zip.sha256)
+from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v0.2.1).
 The archive contains unsigned programs, so an antivirus program may ask for an
 exception for the agent. Follow the
-[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.0/docs/guides/agent.md).
+[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md).
 
 ## License
 
