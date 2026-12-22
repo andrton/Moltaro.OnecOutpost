@@ -363,6 +363,13 @@ internal sealed partial class LoopbackServer : IAsyncDisposable
         return Clock.WaitForTimersAsync(dueBy, count, cancellationToken).WaitAsync(Deadline, cancellationToken);
     }
 
+    // Completes once `count` timers of the clock are armed to fire exactly at dueAt: for the waits of calls whose
+    // commands no poll took yet, next to a held poll and to other calls, whose timers are due at other times.
+    public Task WaitForTimersAtAsync(DateTimeOffset dueAt, int count, CancellationToken cancellationToken)
+    {
+        return Clock.WaitForTimersAtAsync(dueAt, count, cancellationToken).WaitAsync(Deadline, cancellationToken);
+    }
+
     // The key of the signals for an agent or a command, as the node names it: the prefix of the options, then the
     // identity in the form of §2 of docs/protocol.md.
     public string SignalKey(Guid id)
@@ -371,8 +378,8 @@ internal sealed partial class LoopbackServer : IAsyncDisposable
     }
 
     // Sends a poll that becomes the newest and is held, and gives the task of its answer once the node has recorded it
-    // and holds it: once the timer of its hold is armed. No other timer may be due by the end of its hold; a test gives
-    // a poll a shorter poll timeout where one is.
+    // and holds it: once the timer of its hold is armed. No other timer may be due exactly at the end of its hold; a
+    // test gives a poll another poll timeout where one is.
     public async Task<Task<AgentAnswer>> HoldPollAsync(
         TestAgent agent,
         OutpostPollRequest poll,
@@ -382,14 +389,15 @@ internal sealed partial class LoopbackServer : IAsyncDisposable
         DateTimeOffset start = Clock.GetUtcNow();
 
         Task<AgentAnswer> answer = agent.PollAsync(poll, cancellationToken);
-        await WaitForTimerAsync(start + hold, cancellationToken);
+        await WaitForTimersAtAsync(start + hold, 1, cancellationToken);
 
         return answer;
     }
 
     // Starts a call for a base of the agent and gives its task once the node has created its command. The node sets the
     // agent's key after the commit of every command it creates, and a member of a group of its own on that key sees
-    // the set. A call that ends before, as one that creates no command does, fails the test.
+    // the set. No outcome of the agent may be on its way meanwhile, since a kept outcome sets that key too. A call that
+    // ends before, as one that creates no command does, fails the test.
     public async Task<Task<OutpostOutcome>> StartCallAsync(
         Guid agentId,
         Func<Task<OutpostOutcome>> call,

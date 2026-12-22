@@ -19,8 +19,9 @@ namespace Moltaro.OnecOutpost.Server.Endpoints;
 // mode will do.
 //
 // The store keeps the first outcome of a command from the agent it was handed to, or one that replaces an outcome the
-// server set (rule 11); every other is confirmed and changes nothing. The calls that wait for the command learn of a
-// kept outcome through the signals, once it is committed.
+// server set (rule 11); every other is confirmed and changes nothing. The calls that wait for the command, and the held
+// poll of the agent, whose worker may be free now (rule 8), learn of a kept outcome through the signals, once it is
+// committed.
 //
 // The signing key is taken once the agent is found paired and not revoked, and before the body is read, so before an
 // outcome is kept or any answer, a signed refusal included, is signed: a key that cannot be obtained fails the request
@@ -125,10 +126,13 @@ internal sealed class OutcomeHandler
                 request.Outcome,
                 context.RequestAborted);
 
-            // The set goes out even when the agent goes away meanwhile, as OutpostServer says.
+            // Both sets go out even when the agent goes away meanwhile, as OutpostServer says: both are started before
+            // either is waited for.
             if (kept)
             {
-                await _signals.SetAfterCommitAsync(_options.SignalKey(request.Command), context.RequestAborted);
+                await Task.WhenAll(
+                    _signals.SetAfterCommitAsync(_options.SignalKey(request.Command), context.RequestAborted),
+                    _signals.SetAfterCommitAsync(_options.SignalKey(agentId), context.RequestAborted));
             }
         }
 

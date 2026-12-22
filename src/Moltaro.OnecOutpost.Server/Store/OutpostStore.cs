@@ -18,10 +18,21 @@ namespace Moltaro.OnecOutpost.Server.Store;
 internal sealed class OutpostStore
 {
     // The moment at which time ends a command with no outcome (rules 7, 11), over the aliases command and agent and
-    // the parameter @waiting: its take deadline while no poll took it, by the clock of the node; once taken, the end of
-    // its agent's lease plus the run limit of its last hand-out.
+    // the parameter @waiting: its take deadline, as last renewed, while no poll took it, by the clock of the node; once
+    // taken, the end of its agent's lease plus the run limit of its last hand-out.
     private const string DueAt =
         "CASE WHEN command.phase = @waiting THEN command.deadline ELSE agent.lease_ends_at + command.run_limit END";
+
+    // Whether a poll can take a command for a base and mode with a free worker (rules 7, 8, 11), over the aliases
+    // candidate and wanted and the parameters @agent_id, @waiting, @handed_out and @now.
+    private const string Takeable = """
+        candidate.agent_id = @agent_id
+            AND candidate.base_key = wanted.base_key
+            AND candidate.mode = wanted.mode
+            AND candidate.phase IN (@waiting, @handed_out)
+            AND candidate.outcome_kind IS NULL
+            AND candidate.deadline > @now
+        """;
 
     // An outcome that the server set, of the kind Unknown or Failed, over the parameters @unknown and @failed. It is
     // the one outcome that a later fact replaces (rule 11): the outcome of the agent, or Expired by a poll that proves
@@ -53,6 +64,12 @@ internal sealed class OutpostStore
     // every one but those that ended as Expired or Refused (rule 4).
     private readonly string _holdingTheirKey;
 
+    // Whether a command waits in a queue that moves (rule 7), over the alias command and the parameters @waiting,
+    // @handed_out, @received and @take_timeout: no poll took it and it has no outcome, while a poll took another command
+    // of its agent, base and mode, which runs or ended after the waiting one was last signed, TakeTimeout before its take
+    // deadline. A command that no poll ever took does not count, however it ended.
+    private readonly string _inMovingQueue;
+
     public OutpostStore(string connectionString, string schema, TimeProvider timeProvider)
     {
         _connectionString = connectionString;
@@ -67,6 +84,18 @@ internal sealed class OutpostStore
         _claims = TableName(model, model.BaseClaims.EntityType);
         _commands = TableName(model, model.Commands.EntityType);
         _holdingTheirKey = model.Commands.EntityType.GetIndexes().Single(index => index.IsUnique).GetFilter()!;
+
+        _inMovingQueue = $"""
+            command.phase = @waiting
+                AND command.outcome_kind IS NULL
+                AND EXISTS (
+                    SELECT 1 FROM {_commands} AS taken
+                    WHERE taken.agent_id = command.agent_id
+                        AND taken.base_key = command.base_key
+                        AND taken.mode = command.mode
+                        AND taken.phase IN (@handed_out, @received)
+                        AND (taken.outcome_kind IS NULL OR taken.ended_at > command.deadline - @take_timeout))
+            """;
     }
 
     // Writes the agent as Pending, with its name and the node's time, and its token with the secret and the expiry, in
@@ -206,15 +235,16 @@ internal sealed class OutpostStore
     // Records a poll that is newer than the newest recorded, while the agent is Paired, in one short transaction: its
     // number, the node's time, the end of its lease (§6.2) and the agent version; the declared bases in place of the
     // agent's rows; a claim of each declared key that no agent holds (rule 14); and its list of received commands
-    // (rules 7, 10, 11). Newest is null then, and Expired lists the commands that the list made Expired. An older poll
-    // changes nothing (rule 10) and gets the recorded number with the lists of the newest poll, and no Expired.
+    // (rules 7, 10, 11). Newest is null then, Expired lists the commands that the list made Expired, and PreviousPollAt
+    // is the node's time that this one replaced. An older poll changes nothing (rule 10) and gets the recorded number
+    // with the lists of the newest poll, and neither of the two.
     //
     // The order of locks is a pairing token, then an agent row, then claims, then commands, in every operation. The
-    // update of the agent row holds that row until the commit, so the polls of one agent, its takes, its revocation
-    // and the releases of its keys wait for each other on it. A create of one of its commands holds the row FOR SHARE:
-    // it waits for each of those and each of them for it, but two creates do not wait for each other, since FOR SHARE
-    // locks do not conflict. The claims are inserted in ordinal order of their keys, so two polls that claim the same
-    // keys never wait for each other in a cycle.
+    // lock of the agent row is held until the commit, so the polls of one agent, its takes, its revocation and the
+    // releases of its keys wait for each other on it. A create or a renewal of one of its commands holds the row FOR
+    // SHARE: it waits for each of those and each of them for it, but creates and renewals do not wait for each other,
+    // since FOR SHARE locks do not conflict. The claims are inserted in ordinal order of their keys, so two polls that
+    // claim the same keys never wait for each other in a cycle.
     public async Task<PollRecord> RecordPollAsync(
         Guid agentId,
         OutpostPollRequest poll,
@@ -231,14 +261,38 @@ internal sealed class OutpostStore
         DateTimeOffset leaseFrom = poll.Time < now - clockSkew ? poll.Time + clockSkew : now;
         DateTimeOffset leaseEndsAt = leaseFrom + hold + leaseGrace;
 
+        // Rule 10: a poll whose number is not above the newest recorded is older, an exact replay included.
+        string lockAgent = $"""
+            SELECT last_poll_at AS "Value" FROM {_agents}
+            WHERE id = @agent_id AND state = @paired AND (newest_poll IS NULL OR newest_poll < @number)
+            FOR NO KEY UPDATE
+            """;
+
+        NpgsqlParameter[] lockParameters =
+        [
+            new NpgsqlParameter<Guid>("agent_id", agentId),
+            new NpgsqlParameter<int>("paired", (int)OutpostAgentStateEnum.Paired),
+            new NpgsqlParameter<long>("number", poll.Number),
+        ];
+
         return await InTransactionAsync(
             async context =>
             {
-                // Rule 10: a poll whose number is not above the newest recorded is older, an exact replay included.
-                int recorded = await context.Agents
-                    .Where(agent => agent.Id == agentId
-                        && agent.State == OutpostAgentStateEnum.Paired
-                        && (agent.NewestPoll == null || agent.NewestPoll < poll.Number))
+                // The lock comes before the update, so that of two polls recorded at once the second reads the moment
+                // that the first recorded.
+                List<DateTimeOffset?> replaced = await context.Database
+                    .SqlQueryRaw<DateTimeOffset?>(lockAgent, lockParameters)
+                    .ToListAsync(cancellationToken);
+
+                if (replaced.Count == 0)
+                {
+                    PollState older = await ReadStateAsync(context, agentId, cancellationToken);
+
+                    return new PollRecord(older, [], null);
+                }
+
+                await context.Agents
+                    .Where(agent => agent.Id == agentId)
                     .ExecuteUpdateAsync(
                         setters => setters
                             .SetProperty(agent => agent.NewestPoll, poll.Number)
@@ -246,13 +300,6 @@ internal sealed class OutpostStore
                             .SetProperty(agent => agent.LeaseEndsAt, leaseEndsAt)
                             .SetProperty(agent => agent.AgentVersion, poll.AgentVersion),
                         cancellationToken);
-
-                if (recorded == 0)
-                {
-                    PollState older = await ReadStateAsync(context, agentId, cancellationToken);
-
-                    return new PollRecord(older, []);
-                }
 
                 await context.AgentBases
                     .Where(agentBase => agentBase.AgentId == agentId)
@@ -277,7 +324,7 @@ internal sealed class OutpostStore
                 // it.
                 PollState newest = await ReadStateAsync(context, agentId, cancellationToken);
 
-                return new PollRecord(newest with { Newest = null }, expired);
+                return new PollRecord(newest with { Newest = null }, expired, replaced.Single());
             },
             cancellationToken);
     }
@@ -515,9 +562,13 @@ internal sealed class OutpostStore
     // missing from this poll's list: it is handed out again (rule 11). The lock of the agent row makes two takes of one
     // agent wait for each other, and keeps the agent's claims as they are until the commit, since a release and a
     // revocation lock that row too.
+    //
+    // A take that hands out nothing also finds whether a worker that the poll declares busy has become free
+    // (HasFreedWorkerAsync), given the moment the agent's poll before this one was recorded.
     public async Task<PollTake> TakeCommandsAsync(
         Guid agentId,
         OutpostPollRequest poll,
+        DateTimeOffset? previousPollAt,
         long room,
         CancellationToken cancellationToken)
     {
@@ -557,12 +608,7 @@ internal sealed class OutpostStore
                             + (4 * octet_length(candidate.signature)::bigint + 2) / 3
                             + @entry_json AS entry_length
                     FROM {_commands} AS candidate
-                    WHERE candidate.agent_id = @agent_id
-                        AND candidate.base_key = wanted.base_key
-                        AND candidate.mode = wanted.mode
-                        AND candidate.phase IN (@waiting, @handed_out)
-                        AND candidate.outcome_kind IS NULL
-                        AND candidate.deadline > @now
+                    WHERE {Takeable}
                     ORDER BY candidate.sequence
                     LIMIT wanted.free
                     FOR UPDATE SKIP LOCKED
@@ -618,18 +664,32 @@ internal sealed class OutpostStore
                     .ToListAsync(cancellationToken);
 
                 List<OutpostSignedCommand> handed = [];
+                bool workerFreed = false;
 
                 if (locked.Count == 1)
                 {
                     handed = await context.Database
                         .SqlQueryRaw<OutpostSignedCommand>(take, takeParameters)
                         .ToListAsync(cancellationToken);
+
+                    // Nothing ended since the poll before an agent's first.
+                    if (handed.Count == 0 && previousPollAt is DateTimeOffset previous)
+                    {
+                        workerFreed = await HasFreedWorkerAsync(
+                            context,
+                            agentId,
+                            [.. modes.Where(mode => mode.Workers.Free == 0).Select(mode => (mode.Key, mode.Mode))],
+                            poll.Received,
+                            previous,
+                            now,
+                            cancellationToken);
+                    }
                 }
 
                 // Revoked, or a Newest that is not null, says why a take that found no row took nothing.
                 PollState state = await ReadStateAsync(context, agentId, cancellationToken);
 
-                return new PollTake(ForPoll(state, poll.Number), handed);
+                return new PollTake(ForPoll(state, poll.Number), handed, workerFreed);
             },
             cancellationToken);
     }
@@ -738,12 +798,6 @@ internal sealed class OutpostStore
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
-        string lockAgent = $"""
-            SELECT id AS "Value" FROM {_agents}
-            WHERE id = @agent_id AND state = @paired AND lease_ends_at > @now
-            FOR SHARE
-            """;
-
         string sameAsGiven = SameCommand(
             "convert_from(@bytes, 'UTF8')::jsonb ->> 'script'",
             "convert_from(@bytes, 'UTF8')::jsonb -> 'parameters'");
@@ -761,13 +815,6 @@ internal sealed class OutpostStore
                 command.id = @id AS "Created",
                 CASE WHEN command.id = @id THEN true ELSE {sameAsGiven} END AS "Same"
             """;
-
-        NpgsqlParameter[] lockParameters =
-        [
-            new NpgsqlParameter<Guid>("agent_id", command.AgentId),
-            new NpgsqlParameter<int>("paired", (int)OutpostAgentStateEnum.Paired),
-            new NpgsqlParameter<DateTimeOffset>("now", now),
-        ];
 
         NpgsqlParameter[] createParameters =
         [
@@ -788,11 +835,7 @@ internal sealed class OutpostStore
         List<CommandMatch>? match = await InTransactionAsync(
             async context =>
             {
-                List<Guid> locked = await context.Database
-                    .SqlQueryRaw<Guid>(lockAgent, lockParameters)
-                    .ToListAsync(cancellationToken);
-
-                if (locked.Count == 0)
+                if (!await LockConnectedAgentAsync(context, command.AgentId, now, cancellationToken))
                 {
                     return null;
                 }
@@ -804,6 +847,81 @@ internal sealed class OutpostStore
             cancellationToken);
 
         return match?.Single();
+    }
+
+    // The command as it was last signed, while it waits in a queue that moves; null otherwise (rule 7).
+    public async Task<OutpostSignedCommand?> FindInMovingQueueAsync(
+        Guid commandId,
+        TimeSpan takeTimeout,
+        CancellationToken cancellationToken)
+    {
+        string find = $"""
+            SELECT command.bytes AS "Bytes", command.signature AS "Signature"
+            FROM {_commands} AS command
+            WHERE command.id = @command_id AND {_inMovingQueue}
+            """;
+
+        NpgsqlParameter[] parameters =
+        [
+            new NpgsqlParameter<Guid>("command_id", commandId),
+            new NpgsqlParameter<TimeSpan>("take_timeout", takeTimeout),
+            new NpgsqlParameter<int>("waiting", (int)CommandPhaseEnum.Waiting),
+            new NpgsqlParameter<int>("handed_out", (int)CommandPhaseEnum.HandedOut),
+            new NpgsqlParameter<int>("received", (int)CommandPhaseEnum.Received),
+        ];
+
+        List<OutpostSignedCommand> found = await InTransactionAsync(
+            context => context.Database
+                .SqlQueryRaw<OutpostSignedCommand>(find, parameters)
+                .ToListAsync(cancellationToken),
+            cancellationToken);
+
+        return found.SingleOrDefault();
+    }
+
+    // Replaces the bytes, the signature and the take deadline of a command with those it was signed with anew, in one
+    // short transaction under the lock FOR SHARE of its agent row while the agent is Paired and connected; true when it
+    // did (rule 7). It does so while the command waits in a queue that moves, its take deadline has not passed by the
+    // node's clock, and the new one is later.
+    //
+    // The lock keeps every take of the agent out. Without it, a take would skip the row that this change holds and hand
+    // out a younger command first. A command that a take handed out is not Waiting any more, so its bytes never change.
+    public async Task<bool> RenewCommandAsync(
+        Guid agentId,
+        Guid commandId,
+        OutpostSignedCommand signed,
+        DateTimeOffset deadline,
+        TimeSpan takeTimeout,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        string renew = $"""
+            UPDATE {_commands} AS command
+            SET bytes = @bytes, signature = @signature, deadline = @deadline
+            WHERE command.id = @command_id
+                AND command.deadline > @now
+                AND command.deadline < @deadline
+                AND {_inMovingQueue}
+            """;
+
+        NpgsqlParameter[] parameters =
+        [
+            new NpgsqlParameter<Guid>("command_id", commandId),
+            new NpgsqlParameter<byte[]>("bytes", signed.Bytes),
+            new NpgsqlParameter<byte[]>("signature", signed.Signature),
+            new NpgsqlParameter<DateTimeOffset>("deadline", deadline),
+            new NpgsqlParameter<TimeSpan>("take_timeout", takeTimeout),
+            new NpgsqlParameter<DateTimeOffset>("now", now),
+            new NpgsqlParameter<int>("waiting", (int)CommandPhaseEnum.Waiting),
+            new NpgsqlParameter<int>("handed_out", (int)CommandPhaseEnum.HandedOut),
+            new NpgsqlParameter<int>("received", (int)CommandPhaseEnum.Received),
+        ];
+
+        return await InTransactionAsync(
+            async context => await LockConnectedAgentAsync(context, agentId, now, cancellationToken)
+                && await context.Database.ExecuteSqlRawAsync(renew, parameters, cancellationToken) == 1,
+            cancellationToken);
     }
 
     // Ends the command when time made its end due, then reads it, in one short transaction (rules 7, 11): Expired when
@@ -880,13 +998,12 @@ internal sealed class OutpostStore
         }
 
         // As DueAt: a command that a poll took has a run limit, and its agent a lease.
-        DateTimeOffset due = row.Phase == CommandPhaseEnum.Waiting
-            ? row.Deadline
-            : row.LeaseEndsAt!.Value + row.RunLimit!.Value;
+        bool waiting = row.Phase == CommandPhaseEnum.Waiting;
+        DateTimeOffset due = waiting ? row.Deadline : row.LeaseEndsAt!.Value + row.RunLimit!.Value;
 
         OutpostOutcome? outcome = ToOutcome(commandId, row.Mode, row.OutcomeKind, row.OutcomeCode, row.Outcome);
 
-        return new CommandPass(outcome, due);
+        return new CommandPass(outcome, due, waiting);
     }
 
     // The mode and the outcome limit of a command; null when there is none of that identity.
@@ -1093,6 +1210,86 @@ internal sealed class OutpostStore
         return await context.Database.SqlQueryRaw<Guid>(expire, parameters).ToListAsync(cancellationToken);
     }
 
+    // Whether a command waits for a worker of one of the modes given, those in which the poll declares no free worker,
+    // although such a worker has become free (rule 8): a command that the poll lists as received ended in that mode no
+    // earlier than the agent's poll before this one was recorded, and a poll with a free worker would take a command
+    // there now. An agent frees a worker before it sends the outcome, so its next poll declares the worker.
+    //
+    // The moment of the poll before covers a poll that was signed before the command ended and recorded after its
+    // outcome was kept. It also bounds the polls that one outcome ends early to two, while the clocks of the nodes
+    // agree: any later poll that still lists the command comes after a poll recorded after the outcome.
+    private async Task<bool> HasFreedWorkerAsync(
+        StoreContext context,
+        Guid agentId,
+        IReadOnlyList<(string Key, OutpostModeEnum Mode)> busy,
+        IReadOnlyList<Guid> received,
+        DateTimeOffset previousPollAt,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        string find = $"""
+            SELECT EXISTS (
+                SELECT 1
+                FROM unnest(@keys, @modes) AS wanted (base_key, mode)
+                JOIN {_claims} AS claim ON claim.key = wanted.base_key AND claim.agent_id = @agent_id
+                WHERE EXISTS (
+                        SELECT 1 FROM {_commands} AS ended
+                        WHERE ended.id = ANY (@received)
+                            AND ended.agent_id = @agent_id
+                            AND ended.base_key = wanted.base_key
+                            AND ended.mode = wanted.mode
+                            AND ended.ended_at >= @previous_poll_at)
+                    AND EXISTS (SELECT 1 FROM {_commands} AS candidate WHERE {Takeable})
+            ) AS "Value"
+            """;
+
+        NpgsqlParameter[] parameters =
+        [
+            new NpgsqlParameter<Guid>("agent_id", agentId),
+            new NpgsqlParameter<DateTimeOffset>("now", now),
+            new NpgsqlParameter<DateTimeOffset>("previous_poll_at", previousPollAt),
+            new NpgsqlParameter<int>("waiting", (int)CommandPhaseEnum.Waiting),
+            new NpgsqlParameter<int>("handed_out", (int)CommandPhaseEnum.HandedOut),
+            new NpgsqlParameter<string[]>("keys", [.. busy.Select(mode => mode.Key)]),
+            new NpgsqlParameter<int[]>("modes", [.. busy.Select(mode => (int)mode.Mode)]),
+            new NpgsqlParameter<Guid[]>("received", [.. received]),
+        ];
+
+        List<bool> found = await context.Database
+            .SqlQueryRaw<bool>(find, parameters)
+            .ToListAsync(cancellationToken);
+
+        return found.Single();
+    }
+
+    // Locks the row of the agent FOR SHARE until the commit while the agent is Paired and connected, as IsConnected
+    // judges it; false when it is not.
+    private async Task<bool> LockConnectedAgentAsync(
+        StoreContext context,
+        Guid agentId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        string lockAgent = $"""
+            SELECT id AS "Value" FROM {_agents}
+            WHERE id = @agent_id AND state = @paired AND lease_ends_at > @now
+            FOR SHARE
+            """;
+
+        NpgsqlParameter[] parameters =
+        [
+            new NpgsqlParameter<Guid>("agent_id", agentId),
+            new NpgsqlParameter<int>("paired", (int)OutpostAgentStateEnum.Paired),
+            new NpgsqlParameter<DateTimeOffset>("now", now),
+        ];
+
+        List<Guid> locked = await context.Database
+            .SqlQueryRaw<Guid>(lockAgent, parameters)
+            .ToListAsync(cancellationToken);
+
+        return locked.Count == 1;
+    }
+
     // Rule 4: whether a row of commands is the same command as the one given, over the parameter @mode: its mode, its
     // script compared exactly and its parameters compared as JSON values, both read from its bytes, against the script
     // and the parameters given as SQL. A jsonb compares numbers by their value and objects whatever the order of their
@@ -1106,8 +1303,8 @@ internal sealed class OutpostStore
             """;
     }
 
-    // An agent is connected while it is Paired and its lease ends later than the store's now. The lock of
-    // CreateCommandAsync states the same condition in its SQL.
+    // An agent is connected while it is Paired and its lease ends later than the store's now. LockConnectedAgentAsync
+    // states the same condition in its SQL.
     private static bool IsConnected(OutpostAgentStateEnum state, DateTimeOffset? leaseEndsAt, DateTimeOffset now)
     {
         return state == OutpostAgentStateEnum.Paired && leaseEndsAt > now;

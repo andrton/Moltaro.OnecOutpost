@@ -16,11 +16,12 @@ namespace Moltaro.OnecOutpost.OneC.Tests.Agent;
 // It verifies every request with the agent's key and reads it as the server does. It hands a command, signed, once a
 // poll declares a free worker of the command's base and mode; answers at once, without a command, a poll that came
 // while a command waits for a free worker, so that the agent polls again; holds a poll while no command waits, until
-// one comes; and confirms each outcome, which it gives the test. It grants the agent every base it declares, pairs no
-// agent, and runs no command of the samples. Its answers carry the poll timeout and the lease grace of agent.json, the
-// longest the protocol allows, so that no move of the test's clock ends a held poll. A request it cannot take faults
-// every wait of the test, which then fails with the reason. It counts the polls, for the tests of the console's check,
-// which never polls.
+// one comes; hands a command out again when the next poll does not list it, as after an answer lost with a poll that the
+// agent replaced (rule 11); and confirms each outcome, which it gives the test. It grants the agent every base it
+// declares, pairs no agent, and runs no command of the samples. Its answers carry the poll timeout and the lease grace
+// of agent.json, the longest the protocol allows, so that no move of the test's clock ends a held poll. A request it
+// cannot take faults every wait of the test, which then fails with the reason. It counts the polls, for the tests of the
+// console's check, which never polls.
 internal sealed class LabServer : HttpMessageHandler
 {
     public static readonly TimeSpan PollTimeout = OutpostProtocol.MaxPollTimeout;
@@ -48,6 +49,9 @@ internal sealed class LabServer : HttpMessageHandler
 
     // The commands that no poll took yet, in the order they came.
     private readonly List<(OutpostCommandMessage Command, OutpostSignedCommand Signed)> _waiting = [];
+
+    // The commands that a poll took and that have no outcome, in the order they were taken.
+    private readonly List<(OutpostCommandMessage Command, OutpostSignedCommand Signed)> _taken = [];
 
     // Completed when a command comes, and replaced then, so that a held poll wakes once for it.
     private TaskCompletionSource _came = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -167,6 +171,10 @@ internal sealed class LabServer : HttpMessageHandler
 
         lock (_lock)
         {
+            // The agent opens a poll once the one before it ended, so a taken command that it does not list never
+            // reached it. Of one base and mode, such a command is older than those that wait.
+            _waiting.InsertRange(0, _taken.Where(taken => !poll.Received.Contains(taken.Command.Id)));
+            _taken.RemoveAll(taken => !poll.Received.Contains(taken.Command.Id));
             came = _waiting.Count == 0 ? _came.Task : Task.CompletedTask;
         }
 
@@ -210,6 +218,7 @@ internal sealed class LabServer : HttpMessageHandler
                 {
                     free[(command.Base, command.Mode)]--;
                     taken.Add(signed);
+                    _taken.Add((command, signed));
                     _waiting.RemoveAt(index);
                 }
                 else
@@ -234,6 +243,11 @@ internal sealed class LabServer : HttpMessageHandler
             return read;
         });
         OutpostOutcomeMessage outcome = Read(() => OutpostCodec.ReadOutcome(null, request.Outcome.Span));
+
+        lock (_lock)
+        {
+            _taken.RemoveAll(taken => taken.Command.Id == request.Command);
+        }
 
         Event(_outcomes, request.Command).TrySetResult(outcome);
 

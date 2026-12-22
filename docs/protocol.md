@@ -234,7 +234,9 @@ on its machine; the application revokes it and creates a new token.
       identity that the log does not hold, since one poll is open at a time: the log was
       cleared, and with it the commands it had received. The agent then records a
       reservation that leaves no number, `below` 2⁶² + 1, and stops, so that it runs
-      nothing until it is paired anew. A new pairing's first poll is the newest, and runs
+      nothing until it is paired anew. A poll that the agent replaced (below) may reach the
+      server after its successor and be answered as older; the agent no longer reads that
+      answer, so it proves nothing and stops nothing. A new pairing's first poll is the newest, and runs
       as any other. What counting costs: a poll that a hop retries or duplicates while the
       agent counts is answered as older and stops the agent until it is paired anew, a
       needless stop and never a double run; and a restart before any answer is not lost
@@ -311,7 +313,17 @@ on its machine; the application revokes it and creates a new token.
 
 - **The ordinary answer.** The server holds the poll until a command is due for one of its
   free modes, or until its hold ends. Then it answers with the commands, or with none, and
-  `newest` is `null`.
+  `newest` is `null`. The agent opens its next poll at once.
+- **A worker freed since.** The server also gives the ordinary answer without commands
+  before the hold ends when, for a base and mode whose `free` is 0:
+  - a command is due that only lacks a free worker, and
+  - a command of `received` has got its outcome since the agent's previous poll was
+    recorded.
+
+  The agent frees a worker before it sends the outcome, so its next poll declares it. The
+  previous poll, not this one, is the measure because a poll can be written before the
+  command ends and arrive after its outcome. It also bounds these answers to two for each
+  outcome, while the clocks of the server nodes agree.
 - **The answer to an older poll** comes at once, with no commands. `newest` is the newest
   number recorded for the agent, from 1 to 2⁶². The agent waits a tenth of its
   `retryDelayMax` before its next poll, so that a duplicated or retried request cannot make
@@ -338,6 +350,13 @@ on its machine; the application revokes it and creates a new token.
 - **The agent's wait.** The agent waits for the answer to begin for no longer than the poll
   timeout it sent plus the last lease grace it learnt. Then it reads the body within the
   `requestTimeout` of its local policy.
+- **A poll replaced by its agent.** When a worker becomes free, because its command ended or
+  its session opened, and the open poll declared a smaller `free` for the mode, the agent
+  cancels that poll and sends the next one at once. A replaced poll is not a lost answer (§9): the
+  agent records no `connection` entry for it and its retry delay does not grow. An agent
+  that waits before its next poll, after a lost answer or the answer to an older poll,
+  keeps waiting. Agents up to 0.2.1 do not replace a poll; the early answer above serves
+  them.
 
 ### 6.3 `outcome`
 
@@ -408,9 +427,14 @@ here:
 | `callerKey` | A caller key by the rule of names; required for `write`, `null` for a Read without one |
 | `script` | By the rule of scripts |
 | `parameters` | An object, `{}` when there are none, of at most 64 levels |
-| `issued`, `deadline` | Times. `deadline` is the take deadline, after `issued` by a duration in the range of `TakeTimeout` (`MinTakeTimeout` to `MaxTakeTimeout`) |
+| `issued`, `deadline` | Times. `issued` is when the server last signed the command, and `deadline` is the take deadline, after `issued` by a duration in the range of `TakeTimeout` (`MinTakeTimeout` to `MaxTakeTimeout`) |
 | `skewMs` | The server's `ClockSkew` when the command was made, in that option's range (`MinClockSkew` to `MaxClockSkew`). The server judges rule 7 for this command by this value, not by its current option |
 | `outcomeLimit` | The server's `OutcomeSizeLimit` when the command was made, in that option's range (`MinOutcomeSizeLimit` to `MaxOutcomeSizeLimit`) |
+
+**Signed again while it waits.** Until a poll takes a command, the server may sign it again
+with a later `issued` and `deadline` and every other member the same (concept rule 7). The
+bytes a poll took never change, and a command handed out again (rule 11) carries the same
+bytes.
 
 **What the agent does with a command:**
 1. It verifies the signature over the bytes with the pinned key.
@@ -585,7 +609,8 @@ The table decides first: only an answer that it does not name is lost.
 - a verified refusal, other than the row of `result-too-large` above.
 
 The agent acts on nothing in a lost answer, and tries again with its growing delay: a poll
-as a new poll, an outcome as the same bytes.
+as a new poll, an outcome as the same bytes. A poll that the agent replaced itself (§6.2)
+is not a lost answer.
 
 **What the audit log records.** The agent records `connection` when the state of its
 polls changes. Only the answers to polls count, so that an outcome held up on its path

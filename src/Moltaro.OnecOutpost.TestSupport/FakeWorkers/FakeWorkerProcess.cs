@@ -1,5 +1,6 @@
 using Moltaro.OnecOutpost.Agent.Workers;
 using Moltaro.OnecOutpost.Protocol.Outcomes;
+using Xunit;
 
 namespace Moltaro.OnecOutpost.TestSupport.FakeWorkers;
 
@@ -8,10 +9,10 @@ namespace Moltaro.OnecOutpost.TestSupport.FakeWorkers;
 // the Kill that ends it, is a line of the operation list: "open {name}", "run {name}" and "kill {name}". It keeps the
 // lines it was given, so that a test reads them. As the boundary says, it reports failures as results, by no
 // exception but OperationCanceledException:
-// - an open gives true or false at once, or, for FakeOpenEnum.Never, waits until Kill ends the process and then gives
-//   false;
-// - a run gives the outcome of its FakeRun at once, with its size, or null at once; a run that overruns gives nothing
-//   until Kill ends the process, and then null;
+// - an open gives true or false at once, or, for FakeOpenEnum.Never and Later, waits until Kill ends the process and
+//   then gives false, or, for Later, until the test completes it with CompleteOpen and then gives true;
+// - a run gives the outcome of its FakeRun at once, with its size, or null at once; a run that waits gives nothing until
+//   Kill ends the process, and then null, or until the test completes it with CompleteRun, and then its outcome;
 // - an open or a run that waits is cancelled by its token;
 // - an open of a process that has ended gives false at once, and a run null at once.
 // Kill completes a pending open with false and a pending run with null, and may run beside either and beside another
@@ -101,6 +102,7 @@ internal sealed class FakeWorkerProcess : IWorkerProcess
     public Task<bool> OpenAsync(WorkerConnectionLine connection, CancellationToken cancellationToken)
     {
         FakeOpenEnum open = _launcher.Opens(Base, Mode, Number);
+        bool waits = open is FakeOpenEnum.Never or FakeOpenEnum.Later;
         TaskCompletionSource<bool> waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         bool ended;
 
@@ -109,7 +111,7 @@ internal sealed class FakeWorkerProcess : IWorkerProcess
             _connection = connection;
             ended = _killed;
 
-            if (open == FakeOpenEnum.Never && !ended)
+            if (waits && !ended)
             {
                 _waitingOpen = waiting;
             }
@@ -122,7 +124,7 @@ internal sealed class FakeWorkerProcess : IWorkerProcess
             return Task.FromResult(false);
         }
 
-        if (open == FakeOpenEnum.Never)
+        if (waits)
         {
             cancellationToken.Register(() => waiting.TrySetCanceled(cancellationToken));
 
@@ -143,7 +145,7 @@ internal sealed class FakeWorkerProcess : IWorkerProcess
             _commands.Add(command);
             ended = _killed;
 
-            if (run.WaitsForKill && !ended)
+            if (run.Waits && !ended)
             {
                 _waitingRun = waiting;
             }
@@ -156,7 +158,7 @@ internal sealed class FakeWorkerProcess : IWorkerProcess
             return Task.FromResult<(long Size, byte[] Outcome)?>(null);
         }
 
-        if (run.WaitsForKill)
+        if (run.Waits)
         {
             cancellationToken.Register(() => waiting.TrySetCanceled(cancellationToken));
 
@@ -169,6 +171,34 @@ internal sealed class FakeWorkerProcess : IWorkerProcess
         }
 
         return Task.FromResult<(long Size, byte[] Outcome)?>(null);
+    }
+
+    // The session of an open that waits as FakeOpenEnum.Later opens now: the open gives true. A test calls it once the
+    // pool has asked for the open.
+    public void CompleteOpen()
+    {
+        TaskCompletionSource<bool>? open;
+
+        lock (_lock)
+        {
+            open = _waitingOpen;
+        }
+
+        Assert.True(open is not null && open.TrySetResult(true), $"No open of {Name} waits.");
+    }
+
+    // The script of a run that waits as FakeRun.EndsLater ends now: the run gives this outcome with its true size. A
+    // test calls it once the run has begun.
+    public void CompleteRun(byte[] outcome)
+    {
+        TaskCompletionSource<(long Size, byte[] Outcome)?>? run;
+
+        lock (_lock)
+        {
+            run = _waitingRun;
+        }
+
+        Assert.True(run is not null && run.TrySetResult((outcome.Length, outcome)), $"No run of {Name} waits.");
     }
 
     public void Kill()

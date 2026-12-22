@@ -45,7 +45,9 @@ Windows agent on the test base. Repeating the Write returned its original outcom
    store, where it waits to be taken. The signed bytes name the agent, the base, the mode
    and the caller key, and carry the script, the parameters, the time it was issued, its
    take deadline (30 seconds by default), the allowed clock skew and the size limit of its
-   outcome. The call now waits for the outcome of that command.
+   outcome. The call now waits for the outcome of that command. While the command waits
+   and others of the same base and mode run before it, the call has it signed again with a
+   later take deadline, so a queue of parallel calls does not expire.
 3. **The signal.** Once the command is in the store, the node sets a signal for the agent.
    It wakes whatever waits for that agent, on any node, to read the store. When a signal is
    lost, the command waits for the agent's next poll, at most one poll's hold later. If its
@@ -56,7 +58,8 @@ Windows agent on the test base. Repeating the Write returned its original outcom
    still the newest poll of its agent: oldest commands first, and no more than the free
    workers it declared. Its answer carries the exact bytes of the command and the server's
    signature over them. A command that no poll takes before its take deadline ends as
-   Expired.
+   Expired. When the workers are busy, the poll waits, and a worker that becomes free ends
+   that wait at once: the agent then opens a new poll, which takes the next command.
 5. **The agent's checks.** The agent verifies the signature with the server key it pinned
    at pairing, and looks for the command in its audit log: a command already there never
    runs again. Then it checks the protocol version, that the command names this agent,
@@ -82,9 +85,9 @@ Windows agent on the test base. Repeating the Write returned its original outcom
 8. **The outcome.** The agent keeps the outcome in a file on its disk, records how the
    command ended in its audit log, and sends the outcome to any node, signed with its own
    key. The node keeps the first outcome of the command, and only from the agent it handed
-   the command to. It sets a signal for the command and confirms the outcome to the agent
-   with a signed answer. The agent records the confirmation and removes the file; until then it
-   sends the outcome again.
+   the command to. It sets a signal for the command and one for the agent, whose worker is
+   free again, and confirms the outcome to the agent with a signed answer. The agent
+   records the confirmation and removes the file; until then it sends the outcome again.
 9. **The caller.** The node where the call waits wakes, reads the outcome from the store
    and returns it: Succeeded with the result and the user messages of 1C, Failed with a
    code, Refused with the code of the check, Expired, or Unknown when the effect of a Write

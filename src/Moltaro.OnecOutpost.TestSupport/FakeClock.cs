@@ -17,8 +17,9 @@ public sealed class FakeClock : TimeProvider
     // Every timer of this clock as it was last armed: when it was due first, and its period.
     private readonly Dictionary<ITimer, (DateTimeOffset DueAt, TimeSpan Period)> _timers = [];
 
-    // The waits of WaitForTimersAsync that not enough armed timers have completed yet.
-    private readonly List<(DateTimeOffset DueBy, int Count, TaskCompletionSource Armed)> _waits = [];
+    // The waits of WaitForTimersAsync and WaitForTimersAtAsync that not enough armed timers have completed yet, each
+    // with the condition on the next firing of a timer that it counts.
+    private readonly List<(Func<DateTimeOffset, bool> Counts, int Count, TaskCompletionSource Armed)> _waits = [];
 
     // The times that the timers which ended, disposed or changed to fire never, were last armed to fire first at.
     private readonly List<DateTimeOffset> _ended = [];
@@ -60,22 +61,14 @@ public sealed class FakeClock : TimeProvider
     // already are: for code under test that arms one timer for each of several waits at once.
     public Task WaitForTimersAsync(DateTimeOffset dueBy, int count, CancellationToken cancellationToken)
     {
-        DateTimeOffset now = GetUtcNow();
+        return WaitForArmedAsync(firing => firing <= dueBy, count, cancellationToken);
+    }
 
-        // Asynchronous continuations, so that the test never goes on inside the call of the code that armed the timer.
-        TaskCompletionSource armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        lock (_lock)
-        {
-            if (CountTimersDueBy(dueBy, now) >= count)
-            {
-                return Task.CompletedTask;
-            }
-
-            _waits.Add((dueBy, count, armed));
-        }
-
-        return armed.Task.WaitAsync(cancellationToken);
+    // Completes once at least `count` timers of this clock are armed to fire exactly at dueAt, at once if they already
+    // are: for code under test that has other timers armed too, due before dueAt or after it.
+    public Task WaitForTimersAtAsync(DateTimeOffset dueAt, int count, CancellationToken cancellationToken)
+    {
+        return WaitForArmedAsync(firing => firing == dueAt, count, cancellationToken);
     }
 
     // Completes once a timer of this clock that was armed to fire first at dueAt has ended, disposed or changed to fire
@@ -106,7 +99,7 @@ public sealed class FakeClock : TimeProvider
 
         lock (_lock)
         {
-            return CountTimersDueBy(dueBy, now) > 0;
+            return CountTimers(firing => firing <= dueBy, now) > 0;
         }
     }
 
@@ -138,7 +131,7 @@ public sealed class FakeClock : TimeProvider
 
             for (int index = _waits.Count - 1; index >= 0; index--)
             {
-                if (CountTimersDueBy(_waits[index].DueBy, now) >= _waits[index].Count)
+                if (CountTimers(_waits[index].Counts, now) >= _waits[index].Count)
                 {
                     _waits[index].Armed.SetResult();
                     _waits.RemoveAt(index);
@@ -153,6 +146,27 @@ public sealed class FakeClock : TimeProvider
         {
             End(timer);
         }
+    }
+
+    // Completes once at least `count` armed timers have a next firing that counts, at once if they already do.
+    private Task WaitForArmedAsync(Func<DateTimeOffset, bool> counts, int count, CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = GetUtcNow();
+
+        // Asynchronous continuations, so that the test never goes on inside the call of the code that armed the timer.
+        TaskCompletionSource armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        lock (_lock)
+        {
+            if (CountTimers(counts, now) >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            _waits.Add((counts, count, armed));
+        }
+
+        return armed.Task.WaitAsync(cancellationToken);
     }
 
     // Records the end of a timer that was armed, under the lock, and completes the waits for it.
@@ -175,13 +189,13 @@ public sealed class FakeClock : TimeProvider
         }
     }
 
-    private int CountTimersDueBy(DateTimeOffset dueBy, DateTimeOffset now)
+    private int CountTimers(Func<DateTimeOffset, bool> counts, DateTimeOffset now)
     {
         int count = 0;
 
         foreach ((DateTimeOffset dueAt, TimeSpan period) in _timers.Values)
         {
-            if (NextFiring(dueAt, period, now) <= dueBy)
+            if (NextFiring(dueAt, period, now) is DateTimeOffset firing && counts(firing))
             {
                 count++;
             }

@@ -99,9 +99,9 @@ internal sealed class StoreAgent
     {
         OutpostPollRequest poll = NextPoll(bases, received);
 
-        await RecordAsync(poll, cancellationToken);
+        PollRecord record = await RecordAsync(poll, cancellationToken);
 
-        return await _store.TakeCommandsAsync(Id, poll, StoreCommands.Room, cancellationToken);
+        return await _store.TakeCommandsAsync(Id, poll, record.PreviousPollAt, StoreCommands.Room, cancellationToken);
     }
 
     // Sends the outcome object of a command, with its bytes as the codec writes them, as the endpoint of outcome

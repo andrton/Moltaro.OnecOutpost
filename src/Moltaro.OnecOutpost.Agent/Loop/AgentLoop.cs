@@ -16,8 +16,8 @@ namespace Moltaro.OnecOutpost.Agent.Loop;
 //
 // How: everything the loop waits for, the poll or the wait before it, the one outcome request or the wait before the
 // next, and each run, is a task that ends with what the loop does then. The requests and the runs end on any thread;
-// the loop's task alone acts, one ending at a time, so that nothing it changes is shared and no lock is needed. Not
-// thread-safe, and run once.
+// the loop's task alone acts, one ending at a time, so that nothing it changes is shared and no lock is needed. A
+// worker that opened wakes the loop too, which then only looks at the open poll again. Not thread-safe, and run once.
 internal sealed class AgentLoop
 {
     // The reason that connection lost records for an answer that CheckAnswer refuses: a 200 that is not verified (§9).
@@ -67,6 +67,10 @@ internal sealed class AgentLoop
     // The open poll, or the wait before the next one; null only while the loop acts on its end.
     private Task<Action>? _poll;
 
+    // The bases that the open poll declared, and what cancels that poll alone; null while no poll is open, as during the
+    // wait before the next one.
+    private (List<OutpostPollBase> Declared, CancellationTokenSource Cancel)? _open;
+
     // The open outcome request, or the wait before the next one; null while no outcome is on its way.
     private Task<Action>? _outcome;
 
@@ -100,6 +104,10 @@ internal sealed class AgentLoop
     // - A poll has Next, the poll timeout last learnt, the policy's bases with Free and runLimit, and Unconfirmed as
     //   received. Where the sum of free would pass the room left, the modes keep theirs in the policy's order, read
     //   before write, and the rest declare 0. It opens once the last answer's commands are recorded (rule 10).
+    // - A worker that became free, because its command ended or because it opened, is declared at once (rule 8): the
+    //   open poll that declared fewer is cancelled, and once it ended the next one opens. A poll replaced so is not a
+    //   lost one: it changes neither the state nor the delay. One that had ended already is acted on as any other, and
+    //   a wait before the next poll is never cut short.
     // - A lost answer, one that CheckAnswer refuses included (status-200), records connection lost when the state is
     //   not, and nothing else: no Answered, no command, no bases, no retention. Then a growing delay: a tenth of
     //   retryDelayMax, doubled up to it, reset by an answer that is not lost.
@@ -129,14 +137,23 @@ internal sealed class AgentLoop
             {
                 SendNextOutcome();
 
-                Task<Action> ended = await Task.WhenAny(Pending());
+                // Taken before the look at the workers, so that one that opens after the look ends the wait below. It is
+                // a new task in every round, so that a worker that opened ends one wait and no more.
+                Task opened = _workers.Opened;
+                ReplacePoll();
+
+                Task ended = await Task.WhenAny([.. Pending(), opened]);
 
                 // A stop ends every request, run and wait, and the loop acts on none of them then.
                 cancellationToken.ThrowIfCancellationRequested();
-                Forget(ended);
 
-                Action then = await ended;
-                then();
+                if (ended is Task<Action> pending)
+                {
+                    Forget(pending);
+
+                    Action then = await pending;
+                    then();
+                }
             }
         }
         finally
@@ -145,12 +162,20 @@ internal sealed class AgentLoop
             // ends so kills its worker and records nothing (rule 3 at the next start).
             stop.Cancel();
             await ((Task)Task.WhenAll(Pending())).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            ClosePoll();
         }
     }
 
     private static bool Same(IReadOnlyList<string>? recorded, IReadOnlyList<string> given)
     {
         return recorded is not null && recorded.SequenceEqual(given, StringComparer.Ordinal);
+    }
+
+    // Whether a mode has more free workers now than were declared. Both are the bases of the one policy, in its order.
+    private static bool HasMoreFree(List<OutpostPollBase> now, List<OutpostPollBase> declared)
+    {
+        return now.Zip(declared).Any(pair =>
+            pair.First.Read.Free > pair.Second.Read.Free || pair.First.Write?.Free > pair.Second.Write?.Free);
     }
 
     private List<Task<Action>> Pending()
@@ -175,6 +200,7 @@ internal sealed class AgentLoop
         if (ended == _poll)
         {
             _poll = null;
+            ClosePoll();
         }
         else if (ended == _outcome)
         {
@@ -194,21 +220,44 @@ internal sealed class AgentLoop
     }
 
     // Opens the next poll: its number, which records a reservation first when it needs one (§6.2), the agent's time and
-    // version, the poll timeout last learnt, the bases, and every command not confirmed as received (rule 11).
+    // version, the poll timeout last learnt, the bases, and every command not confirmed as received (rule 11). The last
+    // poll has ended by then, a replaced one too, so that one poll is open at a time.
     private void OpenPoll()
     {
         long number = _run.Numbers.Next();
         List<Guid> received = [.. _run.Log.Unconfirmed.Select(command => command.Id)];
+        List<OutpostPollBase> bases = Declare(received.Count);
 
         OutpostPollRequest poll = new(
             number,
             _clock.GetUtcNow(),
             _version,
             _pollTimeout,
-            Declare(received.Count),
+            bases,
             received);
 
-        _poll = PollAsync(poll, _leaseGrace);
+        CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(_stop);
+        _open = (bases, cancel);
+        _poll = PollAsync(poll, _leaseGrace, cancel.Token);
+    }
+
+    // Cancels the open poll when it declared fewer free workers for some mode than the next one would now. Both are
+    // counted within the room left in received: a poll that declared fewer only for want of room would be replaced by
+    // one that says the same, and so on without end. The end of the poll opens the next one, in its turn.
+    private void ReplacePoll()
+    {
+        if (_open is (List<OutpostPollBase> declared, CancellationTokenSource cancel)
+            && HasMoreFree(Declare(_run.Log.Unconfirmed.Count), declared))
+        {
+            cancel.Cancel();
+        }
+    }
+
+    // Lets go of what a poll that ended was open with.
+    private void ClosePoll()
+    {
+        _open?.Cancel.Dispose();
+        _open = null;
     }
 
     // The bases of the policy with the free workers and the run limit of each mode (rules 8 and 9). The sum of free never
@@ -240,9 +289,21 @@ internal sealed class AgentLoop
         return new OutpostPollMode(free, policy.RunLimit);
     }
 
-    private async Task<Action> PollAsync(OutpostPollRequest poll, TimeSpan leaseGrace)
+    // The poll ends with the act on its answer, or, once ReplacePoll cancelled it before it had one, with the next poll.
+    // The server hands the commands of an answer that the cancellation lost on its way out again (rule 11). A stop
+    // passes.
+    private async Task<Action> PollAsync(OutpostPollRequest poll, TimeSpan leaseGrace, CancellationToken cancellationToken)
     {
-        PollResult result = await _connection.PollAsync(poll, leaseGrace, _run.Policy.RequestTimeout, _stop);
+        PollResult result;
+
+        try
+        {
+            result = await _connection.PollAsync(poll, leaseGrace, _run.Policy.RequestTimeout, cancellationToken);
+        }
+        catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
+        {
+            return OpenPoll;
+        }
 
         return () => ActOnPoll(poll, result);
     }

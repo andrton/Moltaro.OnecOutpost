@@ -16,10 +16,11 @@ namespace Moltaro.OnecOutpost.Server;
 // members of pairing, the list of agents, renaming, revocation and release give what the store gives.
 //
 // A Read or a Write finds the command that its caller key names, or creates a signed one for the agent that holds its
-// base, and then waits for its outcome (concept rules 4, 6, 7, 11, 12). Nodes share nothing in memory (principle 6): a
-// call learns of an outcome through the signals, on the key of its command, and then reads the store, and the poll of
-// the agent learns of a new command on the key of the agent. Each set comes after the commit it announces. A set that
-// the Signals host did not confirm is ignored: every waiter reads the store again by a deadline of its own.
+// base, and then waits for its outcome (concept rules 4, 6, 7, 11, 12). While its command waits in a queue that moves,
+// it renews the command, which moves its take deadline on. Nodes share nothing in memory (principle 6): a call learns
+// of an outcome through the signals, on the key of its command, and then reads the store, and the poll of the agent
+// learns of a new command and of an outcome on the key of the agent. Each set comes after the commit it announces. A
+// set that the Signals host did not confirm is ignored: every waiter reads the store again by a deadline of its own.
 //
 // A set after a commit, here or in the endpoints, is started without a token: the commit happened, so a caller that
 // cancels or an agent that goes away must not skip the wake. Whoever waits for the set waits with its own token, so a
@@ -38,7 +39,7 @@ internal sealed class OutpostServer : IOutpostServer
 
     private readonly OutpostStore _store;
 
-    // The signing key, which a pairing token and a new command take from it before they change the store.
+    // The signing key, which a pairing token, a new command and a renewal take from it before they change the store.
     private readonly SigningKeyHolder _signingKeys;
 
     internal OutpostServer(
@@ -322,14 +323,14 @@ internal sealed class OutpostServer : IOutpostServer
         return (command, null);
     }
 
-    // Writes the command of §7, signs its bytes once and stores them as they are, with the deadline and the skew that
-    // were signed; or finds the command that holds its base and caller key. Null when the agent is no longer connected
-    // or was revoked (rules 6, 13). Times and durations are truncated to the millisecond, as §2 writes them, so that
-    // the store judges the command by the values the agent reads.
+    // Writes the command of §7, signs its bytes and stores them as they are, with the deadline and the skew that were
+    // signed; or finds the command that holds its base and caller key. Null when the agent is no longer connected or
+    // was revoked (rules 6, 13). Times and durations are truncated to the millisecond, as §2 writes them, so that the
+    // store judges the command by the values the agent reads.
     //
     // The key is taken first, before the command is issued and stored, so that a key that cannot be obtained fails the
-    // call and changes nothing. A call that finds the command of its caller key at once never comes here, and needs no
-    // key.
+    // call and changes nothing. A call that finds the command of its caller key at once never comes here, and needs the
+    // key only to renew that command.
     private async Task<CommandMatch?> CreateCommandAsync(
         Guid agentId,
         OutpostModeEnum mode,
@@ -341,8 +342,7 @@ internal sealed class OutpostServer : IOutpostServer
     {
         ServerSigningKey signingKey = await _signingKeys.GetAsync(cancellationToken);
 
-        DateTimeOffset issued = OutpostForms.ToMilliseconds(_options.TimeProvider.GetUtcNow());
-        DateTimeOffset deadline = OutpostForms.ToMilliseconds(issued + _options.TakeTimeout);
+        (DateTimeOffset issued, DateTimeOffset deadline) = IssueNow();
         TimeSpan skew = OutpostForms.ToMilliseconds(_options.ClockSkew);
 
         OutpostCommandMessage message = new(
@@ -387,13 +387,72 @@ internal sealed class OutpostServer : IOutpostServer
         return match;
     }
 
+    // Moves the take deadline of a command that waits in a queue that moves to TakeTimeout from now (rule 7): signs the
+    // same command with a new time of issue and a new deadline, and has the store keep them in place of the old. Gives
+    // the new deadline, or null when the queue does not move, when the deadline has passed, or when the store did not
+    // renew the command, for example because a poll took it meanwhile or because its agent is not connected.
+    //
+    // The command is read from the bytes of the store, whose signature the codec verifies first: the server signs again
+    // only what it signed before. It judges the deadline by those bytes too, so that no change of the store's own column
+    // gives new life to a command that expired.
+    private async Task<DateTimeOffset?> RenewCommandAsync(Guid commandId, CancellationToken cancellationToken)
+    {
+        OutpostSignedCommand? stored = await _store.FindInMovingQueueAsync(
+            commandId,
+            _options.TakeTimeout,
+            cancellationToken);
+
+        if (stored is null)
+        {
+            return null;
+        }
+
+        ServerSigningKey signingKey = await _signingKeys.GetAsync(cancellationToken);
+        using ECDsa publicKey = OutpostKeys.ImportPublicKey(signingKey.PublicKey);
+
+        OutpostCommandMessage message = OutpostCodec.ReadCommand(publicKey, stored);
+        (DateTimeOffset issued, DateTimeOffset deadline) = IssueNow();
+
+        if (message.Deadline <= issued)
+        {
+            return null;
+        }
+
+        byte[] bytes = OutpostCodec.Write(message with { Issued = issued, Deadline = deadline });
+        OutpostSignedCommand signed = new(bytes, signingKey.SignCommand(bytes));
+
+        bool renewed = await _store.RenewCommandAsync(
+            message.Agent,
+            commandId,
+            signed,
+            deadline,
+            _options.TakeTimeout,
+            cancellationToken);
+
+        return renewed ? deadline : null;
+    }
+
+    // The time of issue and the take deadline of a command signed now, truncated to the millisecond as §2 writes them.
+    private (DateTimeOffset Issued, DateTimeOffset Deadline) IssueNow()
+    {
+        DateTimeOffset issued = OutpostForms.ToMilliseconds(_options.TimeProvider.GetUtcNow());
+
+        return (issued, OutpostForms.ToMilliseconds(issued + _options.TakeTimeout));
+    }
+
     // Subscribe to the key of the command, then pass and wait until a pass reads its outcome (rule 12) or finds
     // the row absent. A pass makes the change that time made due and reads the outcome, or when time can next end
     // the command. Each wait ends when it is woken, when the command is due, or PollTimeout after it starts, so that
     // a set that was lost costs at most that; the deadline is on the clock of the options, which the Signals host
     // does not share. After any wait the caller's token is checked first: a cancelled call leaves its command as it is.
+    //
+    // While no poll took the command, a wait lasts at most a third of TakeTimeout, and a pass that finds a third or more
+    // of it gone tries to renew the command (rule 7), so there are two tries before the deadline. Nothing else renews a
+    // command: once no call waits for it, it expires within TakeTimeout.
     private async Task<OutpostOutcome?> WaitForOutcomeAsync(Guid commandId, CancellationToken cancellationToken)
     {
+        TimeSpan third = _options.TakeTimeout / 3;
+
         // A group of its own, so that a set of the key wakes every call that waits for the command. A set that came
         // before the subscription was open on the host is covered by the pass that follows its Joined.
         using ISignalSubscription wakes = _signals.Subscribe(
@@ -409,9 +468,22 @@ internal sealed class OutpostServer : IOutpostServer
                 return pass?.Outcome;
             }
 
-            // A Due that has passed gives a delay of zero, and the next pass makes the change it made due.
-            TimeSpan untilDue = pass.Due - _options.TimeProvider.GetUtcNow();
-            TimeSpan delay = untilDue < _options.PollTimeout ? untilDue : _options.PollTimeout;
+            DateTimeOffset due = pass.Due;
+            TimeSpan delay = _options.PollTimeout;
+
+            if (pass.Waiting)
+            {
+                if (due - _options.TimeProvider.GetUtcNow() <= _options.TakeTimeout - third)
+                {
+                    due = await RenewCommandAsync(commandId, cancellationToken) ?? due;
+                }
+
+                delay = third < delay ? third : delay;
+            }
+
+            // A due moment that has passed gives a delay of zero, and the next pass makes the change it made due.
+            TimeSpan untilDue = due - _options.TimeProvider.GetUtcNow();
+            delay = untilDue < delay ? untilDue : delay;
 
             if (delay < TimeSpan.Zero)
             {

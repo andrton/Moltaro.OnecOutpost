@@ -47,8 +47,8 @@ runtime registers an `IOutpostSigningKeySource`.
 
 ## Learn more
 
-- [Embedding the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/server.md)
-- [Writing scripts](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/scripts.md)
-- [Installing and running an agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md)
-- [The full README](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/README.md),
+- [Embedding the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/server.md)
+- [Writing scripts](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/scripts.md)
+- [Installing and running an agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md)
+- [The full README](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/README.md),
   with the status, the Windows agent archive and the license

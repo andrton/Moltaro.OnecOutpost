@@ -48,6 +48,11 @@ internal sealed class FakeServer : HttpMessageHandler
 
     private int _mostOutcomesOpen;
 
+    // The polls that the agent had open when the last one came, each with the token by which the agent ends it.
+    private readonly List<(ServerExchange Poll, CancellationToken Ended)> _pollsOpen = [];
+
+    private int _mostPollsOpen;
+
     private bool _disposed;
 
     // The server's key signs; the clock gives the time of the answers that the server makes.
@@ -61,6 +66,12 @@ internal sealed class FakeServer : HttpMessageHandler
     // The agent's key, which verifies the polls and the outcomes the agent sends, so that a test reads them; null for a
     // test that reads none.
     public ECDsa? AgentKey { get; init; }
+
+    // Runs for each request once it came, before the request waits for its answer and before a test can take it, inside
+    // the agent's call that sends it. So an answer that it gives is there at once, and the request has ended when the
+    // agent's call returns; and what it makes happen, happens before the agent goes on. A test sets it before the agent
+    // sends the requests it concerns.
+    public Action<ServerExchange>? Arriving { get; set; }
 
     // Runs when the handler is disposed, before it counts as disposed: a test that states what its owner disposed
     // before it looks there.
@@ -85,6 +96,19 @@ internal sealed class FakeServer : HttpMessageHandler
             lock (_lock)
             {
                 return _mostOutcomesOpen;
+            }
+        }
+    }
+
+    // The most polls that the agent had open at once. A poll is open from the moment it comes until it has its answer or
+    // the agent cancels its token, so one that the agent cancelled counts no more, even while its call still ends.
+    public int MostPollsAtOnce
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _mostPollsOpen;
             }
         }
     }
@@ -177,15 +201,28 @@ internal sealed class FakeServer : HttpMessageHandler
                 _outcomesOpen++;
                 _mostOutcomesOpen = Math.Max(_mostOutcomesOpen, _outcomesOpen);
             }
+
+            if (exchange.Kind == OutpostRequestKindEnum.Poll)
+            {
+                _pollsOpen.RemoveAll(open => open.Poll.Answered.IsCompleted || open.Ended.IsCancellationRequested);
+                _pollsOpen.Add((exchange, cancellationToken));
+                _mostPollsOpen = Math.Max(_mostPollsOpen, _pollsOpen.Count);
+            }
         }
 
         _notes?.Note($"request {exchange.Name}");
+        Arriving?.Invoke(exchange);
         _queues[exchange.Kind].Writer.TryWrite(exchange);
 
         try
         {
-            // The agent's wait ends this one: its deadline or its stop cancels the token.
+            // The agent ends this wait by its token: at its deadline, at its stop, or when another poll replaces this one.
             return await exchange.Answered.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            exchange.Abort();
+            throw;
         }
         finally
         {

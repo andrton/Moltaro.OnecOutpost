@@ -103,7 +103,11 @@ public sealed class NodeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
     public async Task While_the_signals_host_is_stopped_a_poll_ends_at_its_timeout_a_call_at_its_deadline_and_nothing_is_lost()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        await using TwoNodes nodes = await TwoNodes.StartAsync(postgres, "nodes_signals_host_stopped", _ => { }, cancellationToken);
+        await using TwoNodes nodes = await TwoNodes.StartAsync(
+            postgres,
+            "nodes_signals_host_stopped",
+            options => options.TakeTimeout = TimeSpan.FromSeconds(90),
+            cancellationToken);
         await using TestProxy proxy = TestProxy.Start();
         LoopbackAgent agent = await LoopbackAgent.PairAsync(nodes.First, proxy, cancellationToken);
         proxy.Node = nodes.Second;
@@ -146,7 +150,7 @@ public sealed class NodeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         LoopbackServer first = await nodes.RestartFirstAsync(cancellationToken);
         await connected;
 
-        // A Read: the poll held now was sent while the Write held the agent's one write worker.
+        // A Read: the poll held now declares the worker for Read free, whether or not it was sent while the Write ran.
         Task<OutpostOutcome> read = await first.StartCallAsync(
             agent.Id,
             () => TestCalls.CallAsync(first.Server, "read", null, cancellationToken),

@@ -98,7 +98,7 @@ administrative command returns 0.
 | Infrastructure failure | Check the PostgreSQL connection and migration permissions, the signing key directory and the listener settings. Keep any passwords in the environment. |
 | `Unavailable` | Start the agent and check that it is polling the printed URL. |
 | `Refused` | Check the outcome code, the base key and the modes the local policy opens. For `caller-key-conflict`, use the script and parameters of the first call to retrieve its outcome. |
-| `Expired` | The command did not reach the agent in time. Check the agent's connection and try again. |
+| `Expired` | The command did not reach the agent in time, and nothing ran. Check the agent's connection and whether its workers open their sessions in 1C, then try again. |
 | `Failed` | Read the outcome code and any error text from 1C. A failed Write made no database changes. |
 | `Unknown` | An identical repeat retrieves the outcome while the original command still holds the caller key. Once retention has elapsed, reconcile the Write against the base before repeating it, since the same key can start a fresh Write. |
 
@@ -341,13 +341,13 @@ ranges include their endpoints.
 
 | Option | Default and range | Effect |
 | --- | --- | --- |
-| `ConnectionString` | Required | Points to the store's PostgreSQL database. Use the same database across the nodes of one server. |
+| `ConnectionString` | Required | Points to the store's PostgreSQL database. Use the same database across the nodes of one server. Calls that wait together read the store together, so set `Maximum Pool Size` in it so that the pools of all nodes stay below `max_connections` of PostgreSQL. |
 | `Schema` | `outpost`. 1–63 lowercase letters, digits and underscores, starting with a letter | Isolates the store's tables and migration history. Choose a name PostgreSQL allows. PostgreSQL reserves the `pg_` prefix. Migrations report the PostgreSQL error. |
 | `SigningKeyPem` | Required unless an `IOutpostSigningKeySource` is registered | Signs commands and server answers the agent acts on. Keep it in the application's secret storage. Checked during registration when set. |
 | `SignalKeyPrefix` | `outpost`. Up to 64 characters from `A–Z a–z 0–9 . _ : -`, with nonempty dot-separated segments | Gives this store its own signal names when several applications share a Signals host. |
 | `PollTimeout` | 25 seconds. 1 second–5 minutes | Caps how long a poll waits for commands and how long a waiting caller goes between store reads if a wake-up is lost. The poll waits for the smaller of this value and the timeout it carries. |
 | `LeaseGrace` | 10 seconds. 1 second–5 minutes | Adds time for the agent to read the poll answer and send its next poll before it shows as disconnected. A longer grace can keep a stopped agent listed as connected for longer. |
-| `TakeTimeout` | 30 seconds. 1 second–1 hour | Limits how long a command can wait to be taken, including when workers are busy. An already handed-out command expires according to the agent's signed time. The local policy separately limits how long the script runs. |
+| `TakeTimeout` | 30 seconds. 1 second–1 hour | Limits how long a command can wait to be taken while its base and mode run no command. While other commands run before it, a call that waits moves this deadline on, so a queue of parallel calls does not expire; cancel the call to bound its wait. A command nobody waits for any more expires within this time. An already handed-out command expires according to the agent's signed time. The local policy separately limits how long the script runs. |
 | `ClockSkew` | 2 minutes. 1 second–1 hour | Sets the allowed difference between clocks for judging a command's issue time and deadline. It also helps bound how far a delayed poll can extend a lease. |
 | `CommandSizeLimit` | 1 MiB. 4 KiB–16 MiB | Caps the escaped script and compact parameters together in UTF-8. A larger command raises `ArgumentException` before it is created. |
 | `OutcomeSizeLimit` | 16 MiB. 64 KiB–64 MiB | Caps the entire UTF-8 outcome object, including its result, messages and error text. The executor trims messages and error text first. It checks the size before committing a Write. |
@@ -414,7 +414,7 @@ script's `CallerKey` to mark what it creates when recovery may need to find it l
 | `Failed` | The command failed. For a Write the script either never started or its transaction rolled back. |
 | `Refused` | A check refused the command, so it never ran. |
 | `Unavailable` | The agent's poll lease had expired. Start the agent or restore its connection and retry. |
-| `Expired` | The command never reached the agent in time. Check its connection or worker availability before retrying. |
+| `Expired` | The command never reached the agent in time, so nothing ran. Commands that run before it do not cause this. Check the agent's connection and whether its workers open their sessions in 1C before retrying. |
 | `Unknown` | A Write may have committed. Reuse the same caller key to retrieve the outcome while the original command holds the key. Once retention has elapsed, reconcile the Write against the base before repeating it, since the same key can start a fresh Write. |
 
 Use `CommandId` to correlate an outcome with the agent's audit log when the command

@@ -44,5 +44,11 @@ public enum OutpostOutcomeKindEnum
     /// <summary>
     /// The command did not reach the agent in time. Nothing ran, and the caller key is free again.
     /// </summary>
+    /// <remarks>
+    /// Commands that run before it do not cause this while a call waits for it, as
+    /// <see cref="OutpostServerOptions.TakeTimeout"/> says. The agent lost its connection, no command of the base and
+    /// mode ran any more and still no worker took this one, for example because none could open a session in 1C, or no
+    /// call waited for the command any more.
+    /// </remarks>
     Expired,
 }

@@ -84,8 +84,9 @@ internal sealed class ServerSigningKey
         return OutpostSignatures.SignAnswer(key, kind, agent, status, requestBody, answerBody);
     }
 
-    // Signs the exact bytes of a command over its signing input of §3. A call signs its command once, and the store
-    // keeps the bytes and the signature, which every poll that hands the command out sends as they are.
+    // Signs the exact bytes of a command over its signing input of §3. A call signs its command when it creates it, and
+    // again for every renewal while no poll took it (concept rule 7). The store keeps the last bytes and signature,
+    // which every poll that hands the command out sends as they are.
     public byte[] SignCommand(ReadOnlySpan<byte> commandBytes)
     {
         using ECDsa key = ECDsa.Create();

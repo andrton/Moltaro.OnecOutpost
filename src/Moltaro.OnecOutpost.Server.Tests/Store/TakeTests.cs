@@ -31,7 +31,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         CommandRow write = Create(agent, "accounting", OutpostModeEnum.Write, "invoice-42", clock.GetUtcNow());
         Assert.NotNull(await store.CreateCommandAsync(write, cancellationToken));
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken);
 
         Assert.False(take.State.Revoked);
         Assert.Null(take.State.Newest);
@@ -90,7 +90,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
             Assert.NotNull(await store.CreateCommandAsync(command, cancellationToken));
         }
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken);
 
         Guid[] taken = [accountingRead1.Id, warehouseRead1.Id, accountingWrite1.Id, accountingRead2.Id];
 
@@ -301,7 +301,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.NotNull(await store.CreateCommandAsync(read, cancellationToken));
         await agent.RecordAsync(agent.NextPoll([Serving("accounting", 0, null)], []), cancellationToken);
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, older, Room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, older, null, Room, cancellationToken);
 
         Assert.Empty(take.Commands);
         Assert.False(take.State.Revoked);
@@ -324,7 +324,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.NotNull(await store.CreateCommandAsync(read, cancellationToken));
         Assert.True((await store.RevokeAgentAsync(agent.Id, cancellationToken)).Revoked);
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken);
 
         Assert.Empty(take.Commands);
         Assert.True(take.State.Revoked);
@@ -357,7 +357,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
 
         long room = (long)(entries * EntryLength(commands[0]));
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, null, room, cancellationToken);
 
         Assert.Equal<Guid>(commands.Take(taken).Select(command => command.Id), Identities(take));
     }
@@ -386,7 +386,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         long room = EntryLength(first) + EntryLength(third) + 1_000;
         Assert.True(room < EntryLength(first) + EntryLength(large));
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, null, room, cancellationToken);
 
         Assert.Equal<Guid>([first.Id], Identities(take));
     }
@@ -413,7 +413,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
             cancellationToken))
         {
             PollTake skipped = await rowLock.WithoutWaitingAsync(
-                store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken),
+                store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken),
                 cancellationToken);
 
             Assert.Empty(skipped.Commands);
@@ -426,7 +426,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.Equal(CommandPhaseEnum.Waiting, row.Phase);
         Assert.Null(row.RunLimit);
 
-        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken);
+        PollTake take = await store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken);
 
         Assert.Equal<Guid>([read.Id], Identities(take));
     }
@@ -457,7 +457,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
             cancellationToken))
         {
             PollTake skipped = await expiry.WithoutWaitingAsync(
-                store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken),
+                store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken),
                 cancellationToken);
 
             Assert.Empty(skipped.Commands);
@@ -470,7 +470,7 @@ public sealed class TakeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.Equal(CommandPhaseEnum.Waiting, row.Phase);
         Assert.Null(row.RunLimit);
         Assert.Equal(OutpostOutcomeKindEnum.Expired, row.OutcomeKind);
-        Assert.Empty((await store.TakeCommandsAsync(agent.Id, poll, Room, cancellationToken)).Commands);
+        Assert.Empty((await store.TakeCommandsAsync(agent.Id, poll, null, Room, cancellationToken)).Commands);
     }
 
     // Concept rule 7, the other order: the take on a node whose clock has not reached the deadline holds its change

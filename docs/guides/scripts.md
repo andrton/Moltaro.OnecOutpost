@@ -257,7 +257,7 @@ Raise "The order has no lines, so nothing is written.";
 | Failed | The script did not succeed. For a Write, nothing was written: 1C rolled it back, or the script never started. `Code` says why, `ErrorText` holds the text of 1C for `script-error` | See the codes below; a Write may be sent again with a new caller key |
 | Refused | A check refused the command before it ran: nothing ran | Fix what `Code` names |
 | Unavailable | The agent of the base is not connected; no command was created | Try again later |
-| Expired | No poll of the agent took the command before its take deadline, 30 seconds by default, for example while the workers of the base were busy, or while none of them could open a session in 1C: nothing ran | Send it again; when it keeps expiring, ask the administrator of the agent machine |
+| Expired | No poll of the agent took the command before its take deadline, 30 seconds by default, for example because no worker of the base could open a session in 1C, or because the agent disconnected: nothing ran. Waiting behind other commands does not expire a command | Send it again; when it keeps expiring, ask the administrator of the agent machine |
 | Unknown | Only a Write: nobody can tell whether it was committed | Find out, as below, before you write again |
 
 **After an Unknown Write**, do not send the same work with a new caller key: it could be written twice. Repeating the
@@ -282,7 +282,8 @@ outcome for the retention of the server, 7 days by default; after that a repeat 
   a short delay, a tenth of the policy's `retryDelayMax`, 3 seconds by default; until then the mode has one worker
   fewer.
 - **The workers** of a mode, one by default, run one command each at a time. A long Read holds the Read worker of its
-  base, and the next Read waits for a free worker until its take deadline.
+  base, and the next Reads wait for it in their order for as long as their callers wait. Cancel the call to bound its
+  wait.
 - **Parameters and results** nest at most 64 levels.
 
 ## User messages and the error text

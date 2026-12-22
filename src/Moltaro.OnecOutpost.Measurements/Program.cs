@@ -57,10 +57,14 @@ foreach (TimeSpan pollTimeout in pollTimeouts)
 
 return 0;
 
-static void Report(int nodes, TimeSpan pollTimeout, (List<TimeSpan> ToPoll, List<TimeSpan> ToCaller) times)
+static void Report(
+    int nodes,
+    TimeSpan pollTimeout,
+    (List<TimeSpan> ToPoll, List<TimeSpan> ToCaller, List<TimeSpan> ToNext) times)
 {
     Line(nodes, pollTimeout, "to poll", times.ToPoll);
     Line(nodes, pollTimeout, "to caller", times.ToCaller);
+    Line(nodes, pollTimeout, "to next", times.ToNext);
 }
 
 static void Line(int nodes, TimeSpan pollTimeout, string time, List<TimeSpan> values)

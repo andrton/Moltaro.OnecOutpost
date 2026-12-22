@@ -7,9 +7,9 @@ across nodes.
 
 ## Start here
 
-- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md).
-- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/server.md).
-- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/scripts.md).
+- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md).
+- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/server.md).
+- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/scripts.md).
 
 ## Status
 
@@ -31,7 +31,8 @@ The server pairs agents, holds their polls and runs commands through them.
 `AddOutpostServer` registers it and `MapOutpostAgents` maps the endpoints of the agents: an
 agent pairs over HTTP with a pairing token, its signed polls are authenticated, and each
 newer poll records the agent's lease, its bases and its claims of base keys, and is
-answered with the commands it takes, or without commands when its hold ends. The
+answered with the commands it takes, or without commands when its hold ends or a worker it
+declared busy is free again. The
 application creates pairing tokens, lists, renames and revokes agents and releases base keys, and
 every node purges the tokens that expired unused, with their pending agents, and the
 ended commands after `OutcomeRetention`.
@@ -55,6 +56,14 @@ running twice. A command that no poll took in time ends as Expired, and revoking
 ends its commands. All of this is tested over loopback
 HTTP with a test agent, and with the agent below.
 
+Any number of callers may send commands to one base at the same time. The commands of a
+base and mode wait in the order they were created and do not expire while others run
+before them; with one worker they run strictly one after another, and the next one starts
+as soon as the worker is free. This works with the agents of every earlier version too,
+since the server itself ends the wait of their polls. Only when a command ended together
+with its worker, for example at the run limit, does an earlier agent take the next one no
+sooner than its open poll ends, at most `PollTimeout` later.
+
 Several nodes keep these rules when messages are lost or held. Over loopback, with two
 server nodes on one PostgreSQL, the signals host in one node and a client in the other, the
 real agent with a fake in place of the COM worker, and a proxy that drops and holds chosen
@@ -64,8 +73,8 @@ command made meanwhile; the command of a lost poll answer is handed out again an
 poll and an exact replay take nothing; a lost confirmation sends the outcome again and it is
 counted once; a command delivered after a lost answer stays taken; with the signals host
 stopped, waits end at their deadlines and nothing is lost; and a poll replayed after the
-agent's clock was set back is older. The loopback measurement was within the 100 ms p95
-target in every case. See [Measured latency](#measured-latency).
+agent's clock was set back is older. The loopback measurement of 25 November 2026 was within
+the 100 ms p95 target in every case. See [Measured latency](#measured-latency).
 
 The agent keeps its files. At a start it checks that the access lists of its data folder
 admit nobody else, reads `policy.json`, `agent.json` with its identity and the pinned
@@ -239,6 +248,19 @@ target.
 | 2 | 5 min | Call to waiting poll | 13.55 | 22.29 | 107.66 |
 | 2 | 5 min | Outcome to waiting caller | 12.57 | 20.97 | 63.37 |
 
+The time from the outcome of one command to the delivery of the next one that waits for the
+same worker was measured on 22 December 2026 on the same machine, with polls as agents up to
+0.2.1 send them. The target does not cover it. Other programs kept the processor 60–95%
+busy, so the figures are higher than on an idle machine: in the same run the two intervals
+above had a p95 of 26–103 ms.
+
+| Nodes | Poll timeout | Measured interval | p50 | p95 | Max |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 1 | 25 s | Outcome to the next command | 92.87 | 272.38 | 1600.93 |
+| 2 | 25 s | Outcome to the next command | 63.97 | 171.02 | 899.71 |
+| 1 | 5 min | Outcome to the next command | 57.87 | 104.28 | 1511.41 |
+| 2 | 5 min | Outcome to the next command | 59.67 | 89.72 | 517.96 |
+
 ## What it is, and what it is not
 
 A 1C:Enterprise database usually lives deep inside a company's network. Nothing outside
@@ -300,19 +322,19 @@ Windows job runs those tests.
 
 ## Packages and downloads
 
-The [Moltaro.OnecOutpost.Server 0.2.1 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/0.2.1)
+The [Moltaro.OnecOutpost.Server 1.0.1 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/1.0.1)
 includes the protocol assembly. Add it to your ASP.NET Core project with this command.
 
 ```bash
-dotnet add package Moltaro.OnecOutpost.Server --version 0.2.1
+dotnet add package Moltaro.OnecOutpost.Server --version 1.0.1
 ```
 
-Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.1/Moltaro.OnecOutpost-0.2.1-win.zip)
-and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.1/Moltaro.OnecOutpost-0.2.1-win.zip.sha256)
-from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v0.2.1).
+Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.1/Moltaro.OnecOutpost-1.0.1-win.zip)
+and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.1/Moltaro.OnecOutpost-1.0.1-win.zip.sha256)
+from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v1.0.1).
 The archive contains unsigned programs, so an antivirus program may ask for an
 exception for the agent. Follow the
-[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md).
+[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md).
 
 ## License
 
