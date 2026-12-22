@@ -134,10 +134,15 @@ public sealed class OutpostServerOptions
     /// <see cref="OutpostOutcomeKindEnum.Expired"/>.
     /// </para>
     /// <para>
-    /// A command does not expire because others run before it: while the agent is connected and another command of the
-    /// same base and mode runs, every call that waits for the command moves its take deadline on, to this long from
-    /// then. So a call may wait longer than this. The deadline stays once no call waits for the command, the agent is
-    /// not connected or nothing runs in the mode, and the command then expires within this time.
+    /// A command does not expire because others run before it: while the agent is connected and the queue moves, every
+    /// call that waits for the command moves its take deadline on, to this long from then. So a call may wait longer
+    /// than this. The queue moves while another command of the same base and mode runs, or when one that a poll took has
+    /// ended since the deadline was last set.
+    /// </para>
+    /// <para>
+    /// The deadline stays once no call waits for the command or the agent is not connected, and the command then expires
+    /// within this time. When nothing runs in the mode any more, the deadline moves on at most once after the last run
+    /// ended.
     /// </para>
     /// <para>
     /// A command that was handed out expires only when the agent's own signed time shows that it can no longer accept

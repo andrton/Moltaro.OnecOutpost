@@ -64,10 +64,11 @@ internal sealed class OutpostStore
     // every one but those that ended as Expired or Refused (rule 4).
     private readonly string _holdingTheirKey;
 
-    // Whether a command waits behind a running one (rule 7), over the alias command and the parameters @waiting,
-    // @handed_out and @received: no poll took it and it has no outcome, while a poll took another command of its agent,
-    // base and mode, which has none either.
-    private readonly string _behindRunning;
+    // Whether a command waits in a queue that moves (rule 7), over the alias command and the parameters @waiting,
+    // @handed_out, @received and @take_timeout: no poll took it and it has no outcome, while a poll took another command
+    // of its agent, base and mode, which runs or ended after the waiting one was last signed, TakeTimeout before its take
+    // deadline. A command that no poll ever took does not count, however it ended.
+    private readonly string _inMovingQueue;
 
     public OutpostStore(string connectionString, string schema, TimeProvider timeProvider)
     {
@@ -84,16 +85,16 @@ internal sealed class OutpostStore
         _commands = TableName(model, model.Commands.EntityType);
         _holdingTheirKey = model.Commands.EntityType.GetIndexes().Single(index => index.IsUnique).GetFilter()!;
 
-        _behindRunning = $"""
+        _inMovingQueue = $"""
             command.phase = @waiting
                 AND command.outcome_kind IS NULL
                 AND EXISTS (
-                    SELECT 1 FROM {_commands} AS running
-                    WHERE running.agent_id = command.agent_id
-                        AND running.base_key = command.base_key
-                        AND running.mode = command.mode
-                        AND running.phase IN (@handed_out, @received)
-                        AND running.outcome_kind IS NULL)
+                    SELECT 1 FROM {_commands} AS taken
+                    WHERE taken.agent_id = command.agent_id
+                        AND taken.base_key = command.base_key
+                        AND taken.mode = command.mode
+                        AND taken.phase IN (@handed_out, @received)
+                        AND (taken.outcome_kind IS NULL OR taken.ended_at > command.deadline - @take_timeout))
             """;
     }
 
@@ -848,18 +849,22 @@ internal sealed class OutpostStore
         return match?.Single();
     }
 
-    // The command as it was last signed, while it waits behind a running one; null otherwise (rule 7).
-    public async Task<OutpostSignedCommand?> FindBehindRunningAsync(Guid commandId, CancellationToken cancellationToken)
+    // The command as it was last signed, while it waits in a queue that moves; null otherwise (rule 7).
+    public async Task<OutpostSignedCommand?> FindInMovingQueueAsync(
+        Guid commandId,
+        TimeSpan takeTimeout,
+        CancellationToken cancellationToken)
     {
         string find = $"""
             SELECT command.bytes AS "Bytes", command.signature AS "Signature"
             FROM {_commands} AS command
-            WHERE command.id = @command_id AND {_behindRunning}
+            WHERE command.id = @command_id AND {_inMovingQueue}
             """;
 
         NpgsqlParameter[] parameters =
         [
             new NpgsqlParameter<Guid>("command_id", commandId),
+            new NpgsqlParameter<TimeSpan>("take_timeout", takeTimeout),
             new NpgsqlParameter<int>("waiting", (int)CommandPhaseEnum.Waiting),
             new NpgsqlParameter<int>("handed_out", (int)CommandPhaseEnum.HandedOut),
             new NpgsqlParameter<int>("received", (int)CommandPhaseEnum.Received),
@@ -876,7 +881,7 @@ internal sealed class OutpostStore
 
     // Replaces the bytes, the signature and the take deadline of a command with those it was signed with anew, in one
     // short transaction under the lock FOR SHARE of its agent row while the agent is Paired and connected; true when it
-    // did (rule 7). It does so while the command waits behind a running one, its take deadline has not passed by the
+    // did (rule 7). It does so while the command waits in a queue that moves, its take deadline has not passed by the
     // node's clock, and the new one is later.
     //
     // The lock keeps every take of the agent out. Without it, a take would skip the row that this change holds and hand
@@ -886,6 +891,7 @@ internal sealed class OutpostStore
         Guid commandId,
         OutpostSignedCommand signed,
         DateTimeOffset deadline,
+        TimeSpan takeTimeout,
         CancellationToken cancellationToken)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -896,7 +902,7 @@ internal sealed class OutpostStore
             WHERE command.id = @command_id
                 AND command.deadline > @now
                 AND command.deadline < @deadline
-                AND {_behindRunning}
+                AND {_inMovingQueue}
             """;
 
         NpgsqlParameter[] parameters =
@@ -905,6 +911,7 @@ internal sealed class OutpostStore
             new NpgsqlParameter<byte[]>("bytes", signed.Bytes),
             new NpgsqlParameter<byte[]>("signature", signed.Signature),
             new NpgsqlParameter<DateTimeOffset>("deadline", deadline),
+            new NpgsqlParameter<TimeSpan>("take_timeout", takeTimeout),
             new NpgsqlParameter<DateTimeOffset>("now", now),
             new NpgsqlParameter<int>("waiting", (int)CommandPhaseEnum.Waiting),
             new NpgsqlParameter<int>("handed_out", (int)CommandPhaseEnum.HandedOut),

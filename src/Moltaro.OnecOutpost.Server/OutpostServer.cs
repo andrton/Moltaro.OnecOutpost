@@ -16,7 +16,7 @@ namespace Moltaro.OnecOutpost.Server;
 // members of pairing, the list of agents, renaming, revocation and release give what the store gives.
 //
 // A Read or a Write finds the command that its caller key names, or creates a signed one for the agent that holds its
-// base, and then waits for its outcome (concept rules 4, 6, 7, 11, 12). While its command waits behind a running one,
+// base, and then waits for its outcome (concept rules 4, 6, 7, 11, 12). While its command waits in a queue that moves,
 // it renews the command, which moves its take deadline on. Nodes share nothing in memory (principle 6): a call learns
 // of an outcome through the signals, on the key of its command, and then reads the store, and the poll of the agent
 // learns of a new command and of an outcome on the key of the agent. Each set comes after the commit it announces. A
@@ -387,16 +387,20 @@ internal sealed class OutpostServer : IOutpostServer
         return match;
     }
 
-    // Moves the take deadline of a command that waits behind a running one to TakeTimeout from now (rule 7): signs the
+    // Moves the take deadline of a command that waits in a queue that moves to TakeTimeout from now (rule 7): signs the
     // same command with a new time of issue and a new deadline, and has the store keep them in place of the old. Gives
-    // the new deadline, or null when the command does not wait behind a running one, or when the store did not renew it,
-    // for example because a poll took it meanwhile or because its agent is not connected.
+    // the new deadline, or null when the queue does not move, when the deadline has passed, or when the store did not
+    // renew the command, for example because a poll took it meanwhile or because its agent is not connected.
     //
     // The command is read from the bytes of the store, whose signature the codec verifies first: the server signs again
-    // only what it signed before.
+    // only what it signed before. It judges the deadline by those bytes too, so that no change of the store's own column
+    // gives new life to a command that expired.
     private async Task<DateTimeOffset?> RenewCommandAsync(Guid commandId, CancellationToken cancellationToken)
     {
-        OutpostSignedCommand? stored = await _store.FindBehindRunningAsync(commandId, cancellationToken);
+        OutpostSignedCommand? stored = await _store.FindInMovingQueueAsync(
+            commandId,
+            _options.TakeTimeout,
+            cancellationToken);
 
         if (stored is null)
         {
@@ -408,10 +412,22 @@ internal sealed class OutpostServer : IOutpostServer
 
         OutpostCommandMessage message = OutpostCodec.ReadCommand(publicKey, stored);
         (DateTimeOffset issued, DateTimeOffset deadline) = IssueNow();
+
+        if (message.Deadline <= issued)
+        {
+            return null;
+        }
+
         byte[] bytes = OutpostCodec.Write(message with { Issued = issued, Deadline = deadline });
         OutpostSignedCommand signed = new(bytes, signingKey.SignCommand(bytes));
 
-        bool renewed = await _store.RenewCommandAsync(message.Agent, commandId, signed, deadline, cancellationToken);
+        bool renewed = await _store.RenewCommandAsync(
+            message.Agent,
+            commandId,
+            signed,
+            deadline,
+            _options.TakeTimeout,
+            cancellationToken);
 
         return renewed ? deadline : null;
     }
@@ -431,8 +447,8 @@ internal sealed class OutpostServer : IOutpostServer
     // does not share. After any wait the caller's token is checked first: a cancelled call leaves its command as it is.
     //
     // While no poll took the command, a wait lasts at most a third of TakeTimeout, and a pass that finds a third or more
-    // of it gone tries to renew the command (rule 7), so that it has two more tries before the deadline. Nothing else
-    // renews a command: once no call waits for it, it expires within TakeTimeout.
+    // of it gone tries to renew the command (rule 7), so that a try that did not renew it leaves one more before the
+    // deadline. Nothing else renews a command: once no call waits for it, it expires within TakeTimeout.
     private async Task<OutpostOutcome?> WaitForOutcomeAsync(Guid commandId, CancellationToken cancellationToken)
     {
         TimeSpan third = _options.TakeTimeout / 3;

@@ -223,8 +223,9 @@ public interface IOutpostServer
     /// <see cref="OutpostOutcomeKindEnum.Expired"/>; nothing is delivered later.
     /// </para>
     /// <para>
-    /// A command does not expire because others run before it: while the call waits, the agent is connected and another
-    /// command of the base and mode runs, the call moves the take deadline on. So a call may wait longer than
+    /// A command does not expire because others run before it: while the agent is connected and the queue moves, the
+    /// waiting call moves the take deadline on. The queue moves while another command of the base and mode runs, or when
+    /// one that a poll took has ended since the deadline was last set. So a call may wait longer than
     /// <see cref="OutpostServerOptions.TakeTimeout"/>, as long as other commands run before its own. A caller bounds
     /// its wait with <paramref name="cancellationToken"/>.
     /// </para>
@@ -312,8 +313,9 @@ public interface IOutpostServer
     /// <see cref="OutpostOutcomeKindEnum.Failed"/> after the agent reported it.
     /// </para>
     /// <para>
-    /// A command does not expire because others run before it: while the call waits, the agent is connected and another
-    /// command of the base and mode runs, the call moves the take deadline on. So a call may wait longer than
+    /// A command does not expire because others run before it: while the agent is connected and the queue moves, the
+    /// waiting call moves the take deadline on. The queue moves while another command of the base and mode runs, or when
+    /// one that a poll took has ended since the deadline was last set. So a call may wait longer than
     /// <see cref="OutpostServerOptions.TakeTimeout"/>, as long as other commands run before its own. A caller bounds
     /// its wait with <paramref name="cancellationToken"/>.
     /// </para>
