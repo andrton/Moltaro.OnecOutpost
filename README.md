@@ -7,9 +7,9 @@ across nodes.
 
 ## Start here
 
-- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md).
-- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/server.md).
-- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/scripts.md).
+- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md).
+- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/server.md).
+- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/scripts.md).
 
 ## Status
 
@@ -54,6 +54,12 @@ while the command holds that key. The agent's audit log also prevents a Write fr
 running twice. A command that no poll took in time ends as Expired, and revoking an agent
 ends its commands. All of this is tested over loopback
 HTTP with a test agent, and with the agent below.
+
+Any number of callers may send commands to one base at the same time. The commands of a
+base and mode wait in the order they were created and do not expire while others run
+before them; with one worker they run strictly one after another, and the next one starts
+as soon as the worker is free. This works with the agents of every earlier version too,
+since the server itself ends the wait of their polls.
 
 Several nodes keep these rules when messages are lost or held. Over loopback, with two
 server nodes on one PostgreSQL, the signals host in one node and a client in the other, the
@@ -300,19 +306,19 @@ Windows job runs those tests.
 
 ## Packages and downloads
 
-The [Moltaro.OnecOutpost.Server 0.2.1 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/0.2.1)
+The [Moltaro.OnecOutpost.Server 1.0.1 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/1.0.1)
 includes the protocol assembly. Add it to your ASP.NET Core project with this command.
 
 ```bash
-dotnet add package Moltaro.OnecOutpost.Server --version 0.2.1
+dotnet add package Moltaro.OnecOutpost.Server --version 1.0.1
 ```
 
-Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.1/Moltaro.OnecOutpost-0.2.1-win.zip)
-and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v0.2.1/Moltaro.OnecOutpost-0.2.1-win.zip.sha256)
-from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v0.2.1).
+Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.1/Moltaro.OnecOutpost-1.0.1-win.zip)
+and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.1/Moltaro.OnecOutpost-1.0.1-win.zip.sha256)
+from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v1.0.1).
 The archive contains unsigned programs, so an antivirus program may ask for an
 exception for the agent. Follow the
-[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v0.2.1/docs/guides/agent.md).
+[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md).
 
 ## License
 

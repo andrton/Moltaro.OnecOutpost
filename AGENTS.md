@@ -229,9 +229,10 @@ tests that state its behavior. Implementation follows.
   example validating a key, the name of a base or an option.
 - When the implementation arrives it has to pass the tests that were written for the
   contract. Do not weaken or delete a test to get a green run.
-- Versions stay 0.x until a first production adopter runs on the library, so there are no
-  compatibility shims. When something is replaced, the old code, tests and documentation
-  are removed in the same change.
+- Versions follow semantic versioning from 1.0.1, the first release for a production adopter.
+  Within one major version an older agent keeps working with a newer server, and a newer
+  agent with an older one. When something internal is replaced, the old code, tests and
+  documentation are removed in the same change.
 - The protocol is part of the contract. Its grammar lives in `docs/protocol.md`, written
   with the sprint that introduces it. Every request of an agent carries the protocol
   version, and the server refuses a version it does not support with a code that says so.

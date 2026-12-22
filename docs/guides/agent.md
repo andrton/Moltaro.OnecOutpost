@@ -741,10 +741,11 @@ every worker that the policy asks for when it starts and keeps them open, so the
 many licences as the `workers` of every mode of every base add up to: two for a base read and written with the
 defaults. `check` and `metadata` hold one more while they run.
 
-Start with one worker per mode. A worker runs one command at a time, so a long Read holds the Read worker of its base,
-and the next Read waits; when the application sees Reads expire while the base is busy, raise the `workers` of the
-read mode, one licence each. A worker that gets no licence opens no session: it takes no command, the commands of its
-mode expire meanwhile, and the agent tries again with a growing delay up to `retryDelayMax`.
+Start with one worker per mode. A worker runs one command at a time, so the commands of a mode run strictly one after
+another, and a long Read holds up the Reads behind it; they wait in their order and do not expire. When that wait is
+too long, raise the `workers` of the read mode, one licence each; its Reads then run at the same time. A worker that
+gets no licence opens no session: it takes no command, the commands of its mode expire when no other worker of it runs
+one, and the agent tries again with a growing delay up to `retryDelayMax`.
 
 ## Starting the service
 
@@ -912,6 +913,9 @@ Start-Service MoltaroOnecOutpost
 ```
 
 A Write that ran while the service stopped is reported as unknown.
+
+The agent and the server need not be updated together. Every version so far speaks the same protocol, so a new server
+serves an older agent and a new agent works with an older server.
 
 ## Uninstalling
 
