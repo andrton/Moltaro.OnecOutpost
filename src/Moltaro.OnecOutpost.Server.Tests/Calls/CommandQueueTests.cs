@@ -237,6 +237,13 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
         }
 
         await EndAsync(agent, command.Id, cancellationToken);
+
+        // Once nothing waits for the freed worker, the poll is held to the end of its hold.
+        if (waiting == 0)
+        {
+            server.Clock.Advance(holdEnds - server.Clock.GetUtcNow());
+        }
+
         OutpostPollAnswer ended = agent.ReadPollAnswer(poll, await held);
 
         Assert.Null(ended.Newest);
