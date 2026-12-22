@@ -2,8 +2,10 @@ using Moltaro.OnecOutpost.Agent.Host;
 using Moltaro.OnecOutpost.Agent.Tests.EndToEnd;
 using Moltaro.OnecOutpost.Agent.Tests.RunningAgent;
 using Moltaro.OnecOutpost.Protocol.Messages;
+using Moltaro.OnecOutpost.Protocol.Outcomes;
 using Moltaro.OnecOutpost.Server;
 using Moltaro.OnecOutpost.TestSupport;
+using Moltaro.OnecOutpost.TestSupport.FakeWorkers;
 using Moltaro.OnecOutpost.TestSupport.Loopback;
 using Moltaro.OnecOutpost.TestSupport.RunningAgent;
 using static Moltaro.OnecOutpost.Agent.Tests.Nodes.NodeTraffic;
@@ -25,8 +27,8 @@ public sealed class ReplayTests(PostgreSqlFixture postgres) : IClassFixture<Post
     // The first run's first poll reaches the first node and ends at its hold, which ends the counting of a new pairing
     // (§6.2), so its next poll is numbered from its clock; the proxy captures that one, and it reaches no node. The
     // second run has the nodes' clock. The proxy holds back the poll after the one that took the Write, which lists
-    // it, and the Write's outcome, so the nodes know of the Write only that it was handed out. The captured poll is
-    // replayed to the second node, and the outcome released to it.
+    // it and stays open while the script runs, so the nodes know of the Write only that it was handed out. The captured
+    // poll is replayed to the second node; then the script ends, and its outcome is released to that node.
     [Fact]
     public async Task A_poll_captured_while_the_clock_was_ahead_and_replayed_after_a_restart_with_the_clock_set_back_is_older_and_the_Write_is_not_Expired()
     {
@@ -51,6 +53,7 @@ public sealed class ReplayTests(PostgreSqlFixture postgres) : IClassFixture<Post
         await using HostRun run = agent.Start(nodes.Clock);
         DateTimeOffset restarted = nodes.Clock.GetUtcNow();
         await nodes.First.WaitForTimerAsync(restarted + pollTimeout, cancellationToken);
+        agent.Workers.Runs = _ => FakeRun.EndsLater();
         Task<HeldRequest> nextHeld = proxy.HoldNextAsync(IsPoll, cancellationToken);
         Task<HeldRequest> outcomeHeld = proxy.HoldNextAsync(IsOutcome, cancellationToken);
 
@@ -59,8 +62,9 @@ public sealed class ReplayTests(PostgreSqlFixture postgres) : IClassFixture<Post
             () => TestCalls.CallAsync(nodes.Second.Server, "write", "invoice-17", cancellationToken),
             cancellationToken);
         HeldRequest next = await nextHeld;
-        HeldRequest outcome = await outcomeHeld;
         OutpostPollAnswer replayed = ReadPollAnswer(agent, await proxy.ReplayAsync(captured, nodes.Second, cancellationToken));
+        agent.Workers.Process(TestCalls.BaseKey, OutpostModeEnum.Write, number: 2).CompleteRun(LoopbackAgent.Echo(TestCalls.Parameters));
+        HeldRequest outcome = await outcomeHeld;
         Assert.Equal(200, (await outcome.ReleaseAsync(nodes.Second, cancellationToken)).Status);
         OutpostOutcome written = await call;
 

@@ -2,8 +2,10 @@ using Moltaro.OnecOutpost.Agent.Host;
 using Moltaro.OnecOutpost.Agent.Tests.EndToEnd;
 using Moltaro.OnecOutpost.Agent.Tests.RunningAgent;
 using Moltaro.OnecOutpost.Protocol.Messages;
+using Moltaro.OnecOutpost.Protocol.Outcomes;
 using Moltaro.OnecOutpost.Server;
 using Moltaro.OnecOutpost.TestSupport;
+using Moltaro.OnecOutpost.TestSupport.FakeWorkers;
 using Moltaro.OnecOutpost.TestSupport.Loopback;
 using Moltaro.OnecOutpost.TestSupport.RunningAgent;
 using static Moltaro.OnecOutpost.Agent.Tests.Nodes.NodeTraffic;
@@ -52,6 +54,60 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
         await agent.Data.WaitForAsync(Operations.Is($"confirmed {id}"));
         Assert.Single(Operations.Since(agent.Data, 0), operation => operation == $"received {id}");
         Assert.Single(agent.Workers.Processes.SelectMany(process => process.Commands));
+        Assert.Equal(AgentExitCodes.Stopped, await run.StopAsync());
+    }
+
+    // A Read runs, and the proxy holds the agent's next poll, which declares the worker for Write free and that of the
+    // Read busy. The first node gets that poll and hands out the Write of a call, and the answer is still on its way
+    // when the Read ends: the agent replaces the poll, so that answer never reaches it. The poll that replaces it, on
+    // the second node, is newer and does not list the Write, so it hands the Write out again (rule 11), and the agent
+    // runs it once. The clock does not move.
+    [Fact(Skip = SkipReason.NotImplemented)]
+    public async Task A_command_in_the_answer_of_a_poll_that_the_agent_replaced_is_handed_out_again_and_runs_once()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using TwoNodes nodes = await TwoNodes.StartAsync(postgres, "nodes_replaced_poll", _ => { }, cancellationToken);
+        await using TestProxy proxy = TestProxy.Start();
+        LoopbackAgent agent = await LoopbackAgent.PairAsync(nodes.First, proxy, cancellationToken);
+        proxy.Node = nodes.First;
+        agent.Workers.Runs = line => line.CallerKey is null
+            ? FakeRun.EndsLater()
+            : FakeRun.Gives(LoopbackAgent.Echo(line.ParametersJson));
+
+        await using HostRun run = agent.Start(nodes.Clock);
+        await nodes.First.WaitForTimerAsync(nodes.Clock.GetUtcNow() + nodes.First.Options.PollTimeout, cancellationToken);
+        Task<HeldRequest> nextHeld = proxy.HoldNextAsync(IsPoll, cancellationToken);
+        Task<OutpostOutcome> readCall = await nodes.Second.StartCallAsync(
+            agent.Id,
+            () => TestCalls.CallAsync(nodes.Second.Server, "read", null, cancellationToken),
+            cancellationToken);
+        HeldRequest replaced = await nextHeld;
+        Task<OutpostOutcome> writeCall = await nodes.Second.StartCallAsync(
+            agent.Id,
+            () => TestCalls.CallAsync(nodes.Second.Server, "write", "invoice-17", cancellationToken),
+            cancellationToken);
+
+        // The proxy keeps this answer from the agent, whose connection for the poll stays open.
+        AgentAnswer lost = await proxy.ReplayAsync(replaced.Request, nodes.First, cancellationToken);
+        Guid write = Assert.Single(CommandsOf(agent, lost)).Id;
+        proxy.Node = nodes.Second;
+        agent.Workers.Process(TestCalls.BaseKey, OutpostModeEnum.Read).CompleteRun(LoopbackAgent.Echo(TestCalls.Parameters));
+
+        OutpostOutcome readOutcome = await readCall;
+        OutpostOutcome writeOutcome = await writeCall;
+
+        Assert.Equal(OutpostOutcomeKindEnum.Succeeded, readOutcome.Kind);
+        Assert.Equal(OutpostOutcomeKindEnum.Succeeded, writeOutcome.Kind);
+        Assert.Equal(write, writeOutcome.CommandId);
+        ProxiedRequest next = ProxiedPolls(proxy)[2];
+        Assert.True(Number(next) > Number(replaced.Request));
+        Assert.DoesNotContain(write, Received(next));
+        await agent.Data.WaitForAsync(Operations.Is($"confirmed {readOutcome.CommandId}"));
+        await agent.Data.WaitForAsync(Operations.Is($"confirmed {write}"));
+        List<string> operations = Operations.Since(agent.Data, 0);
+        Assert.Single(operations, operation => operation == $"received {readOutcome.CommandId}");
+        Assert.Single(operations, operation => operation == $"received {write}");
+        Assert.All(agent.Workers.Processes, process => Assert.Single(process.Commands));
         Assert.Equal(AgentExitCodes.Stopped, await run.StopAsync());
     }
 
@@ -160,10 +216,11 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
     // first node, which handed out the Write of a call on the second. The next poll, on the second node, does not list
     // the Write: its agent time is before the deadline plus the skew, so the Write stays taken, and the deadline has not
     // passed, so the poll hands the Write out again (rules 7, 11). The agent accepts it by its own clock and runs it.
-    // The proxy holds back the agent's next poll, which lists the Write, and its outcome, so the nodes learn of
-    // neither. The call's wait ends at the take deadline, and its pass leaves the Write taken; past the deadline plus
-    // the skew, a repeat with the caller key on the first node follows the Write, since no poll whose agent time is
-    // past it left the Write out (rule 7). Released to the first node, the outcome reaches both.
+    // The proxy holds back the agent's next poll, which lists the Write and stays open while the script runs, so the
+    // nodes learn nothing of the Write. The call's wait ends at the take deadline, and its pass leaves the Write taken;
+    // past the deadline plus the skew, a repeat with the caller key on the first node follows the Write, since no poll
+    // whose agent time is past it left the Write out (rule 7). Then the script ends, and its outcome, which the proxy
+    // releases to the first node, reaches both.
     [Fact]
     public async Task A_command_delivered_in_a_later_answer_after_a_lost_one_stays_taken_past_its_deadline_plus_the_skew_while_the_next_poll_is_held_back()
     {
@@ -180,6 +237,7 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
         await using TestProxy proxy = TestProxy.Start();
         LoopbackAgent agent = await LoopbackAgent.PairAsync(nodes.First, proxy, cancellationToken);
         proxy.Node = nodes.First;
+        agent.Workers.Runs = _ => FakeRun.EndsLater();
         TimeSpan pollTimeout = nodes.First.Options.PollTimeout;
         Task<AgentAnswer> dropped = proxy.DropNextAnswerAsync(IsPoll, cancellationToken);
 
@@ -199,7 +257,6 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
         await nodes.Second.WaitForTimerAsync(start + TestTimes.FirstDelay, cancellationToken);
         nodes.Clock.Advance(TestTimes.FirstDelay);
         HeldRequest next = await nextHeld;
-        HeldRequest outcome = await outcomeHeld;
 
         nodes.Clock.Advance(command.Deadline - nodes.Clock.GetUtcNow());
         await nodes.Second.WaitForTimerAsync(command.Deadline + pollTimeout, cancellationToken);
@@ -211,6 +268,8 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
         Assert.False(call.IsCompleted, "The call returned while its Write stayed taken.");
         Assert.False(repeat.IsCompleted, "The repeat returned while the Write stayed taken.");
 
+        agent.Workers.Process(TestCalls.BaseKey, OutpostModeEnum.Write).CompleteRun(LoopbackAgent.Echo(TestCalls.Parameters));
+        HeldRequest outcome = await outcomeHeld;
         Assert.Equal(200, (await outcome.ReleaseAsync(nodes.First, cancellationToken)).Status);
         OutpostOutcome first = await call;
         OutpostOutcome second = await repeat;
