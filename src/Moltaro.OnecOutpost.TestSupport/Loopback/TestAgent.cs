@@ -19,8 +19,6 @@ internal sealed class TestAgent : IDisposable
 {
     private const string ContentType = "application/json";
 
-    private readonly HttpClient _client;
-
     private readonly TimeProvider _clock;
 
     private readonly OutpostPairingTokenText _token;
@@ -36,7 +34,7 @@ internal sealed class TestAgent : IDisposable
             OutpostPairingTokenText.TryRead(token.Token, out OutpostPairingTokenText? text),
             "The token is not in the form of §5.");
 
-        _client = client;
+        Client = client;
         _clock = clock;
         _token = text;
         PublicKey = OutpostKeys.ExportPublicKey(_key);
@@ -45,6 +43,10 @@ internal sealed class TestAgent : IDisposable
 
     // The identity that the token names, which the agent has once it is paired.
     public Guid Id => _token.Agent;
+
+    // The client of the node that its requests go to. A test with two nodes gives it the client of the other between two
+    // requests, as an ingress in front of both nodes chooses one for each.
+    public HttpClient Client { get; set; }
 
     // Its public key in the 91-byte form of §2.
     public byte[] PublicKey { get; }
@@ -146,7 +148,14 @@ internal sealed class TestAgent : IDisposable
     // read as §7 says.
     public IReadOnlyList<OutpostCommandMessage> ReadCommands(OutpostPollAnswer answer)
     {
-        return [.. answer.Commands.Select(command => OutpostCodec.ReadCommand(PinnedKey, command))];
+        return [.. answer.Commands.Select(ReadCommand)];
+    }
+
+    // A signed command, as an answer hands it out or as the store of the node holds it, verified with the pinned server
+    // key and read as §7 says.
+    public OutpostCommandMessage ReadCommand(OutpostSignedCommand command)
+    {
+        return OutpostCodec.ReadCommand(PinnedKey, command);
     }
 
     // Sends an outcome request for the command, with the outcome object written as the agent writes the outcomes of its
@@ -262,7 +271,7 @@ internal sealed class TestAgent : IDisposable
         request.Headers.Add(OutpostProtocol.SignatureHeader, OutpostHeaders.FormatSignature(signature));
         request.Headers.ExpectContinue = kind == OutpostRequestKindEnum.Outcome;
 
-        using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken);
+        using HttpResponseMessage response = await Client.SendAsync(request, cancellationToken);
 
         return await AgentAnswer.ReadAsync(response, kind, body, signature, cancellationToken);
     }
