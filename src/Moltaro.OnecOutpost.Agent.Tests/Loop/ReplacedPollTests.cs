@@ -25,7 +25,7 @@ public sealed class ReplacedPollTests
     // The poll that opened when the command was recorded declares its worker busy, and the server holds it. The poll
     // that replaces it still lists the command, whose outcome is not confirmed, and it stays open afterwards: a
     // confirmation frees no worker.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("read")]
     [InlineData("write")]
     public async Task When_a_command_ends_the_open_poll_that_declared_its_worker_busy_is_replaced_at_once_by_one_that_declares_it_free(
@@ -70,7 +70,7 @@ public sealed class ReplacedPollTests
 
     // The first poll of the run opens while the workers still open their sessions, so it declares none. It is replaced
     // before any answer came, and the state of the polls stays unknown.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task When_a_worker_opens_its_session_the_open_poll_that_did_not_declare_it_is_replaced_at_once()
     {
         PairedFolder folder = PairedFolder.Create();
@@ -100,7 +100,7 @@ public sealed class ReplacedPollTests
     // its session opens inside the agent's call that sends that poll, whether the poll follows an answer or replaces the
     // first one. Nothing happens afterwards that would make the agent look at its workers. Write has a run limit of its
     // own, so that the test knows the timer of its open.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("follows-an-answer")]
     [InlineData("replaces-a-poll")]
     public async Task A_worker_that_opens_its_session_while_a_poll_is_being_sent_is_declared_at_once_too(string poll)
@@ -151,7 +151,7 @@ public sealed class ReplacedPollTests
 
     // The worker ended with its command, so the end of the command frees none and the open poll stays. The slot starts
     // the next worker a tenth of retryDelayMax later, and once its session opened the poll is replaced.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task When_a_worker_ended_with_its_command_the_open_poll_is_replaced_only_once_the_next_worker_opened()
     {
         PairedFolder folder = PairedFolder.Create();
@@ -176,7 +176,7 @@ public sealed class ReplacedPollTests
 
     // The poll that replaced the first is the first whose answer is lost: connection lost is recorded for it, and the
     // agent waits the first delay, not the second.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_replaced_poll_records_no_connection_entry_and_the_first_lost_answer_after_it_waits_the_first_delay()
     {
         PairedFolder folder = PairedFolder.Create();
@@ -204,7 +204,7 @@ public sealed class ReplacedPollTests
 
     // The state of the polls is lost and the delay has grown once when the poll is replaced: the replaced poll neither
     // ends that state nor changes the delay, which the next lost answer doubles.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_poll_replaced_after_a_lost_answer_leaves_the_state_lost_and_the_delay_as_it_has_grown()
     {
         PairedFolder folder = PairedFolder.Create();
@@ -281,7 +281,7 @@ public sealed class ReplacedPollTests
 
     // The Read of accounting runs through the whole test. Meanwhile warehouse runs two commands one after the other, and
     // each time its worker is declared as soon as it is free.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_long_command_of_one_base_does_not_delay_the_commands_of_another()
     {
         PairedFolder folder = PairedFolder.Create();
