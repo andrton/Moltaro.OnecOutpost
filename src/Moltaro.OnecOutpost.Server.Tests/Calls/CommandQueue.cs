@@ -63,6 +63,32 @@ internal static class CommandQueue
         return (call, commands.Single(command => command.CallerKey == callerKey));
     }
 
+    // As WaitBehindAsync, for a test that moves the clock by less than a third: gives the call once its first try to
+    // renew the command is due a third from now. The first wait of a call ends as it joins the signals of its command,
+    // and the call then waits anew; a step of the clock between the two would move the try. The command is created at a
+    // millisecond of its own, so that the timer of this first wait is told from those of the calls before.
+    public static async Task<(Task<OutpostOutcome> Call, CommandRow Command)> WaitJoinedBehindAsync(
+        LoopbackServer server,
+        TestAgent agent,
+        string callerKey,
+        CancellationToken cancellationToken)
+    {
+        server.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        DateTimeOffset firstTry = server.Clock.GetUtcNow() + Third;
+
+        (Task<OutpostOutcome> call, CommandRow command) = await WaitBehindAsync(
+            server,
+            agent,
+            callerKey,
+            cancellationToken,
+            cancellationToken);
+        await server.Clock.WaitForTimerEndedAsync(firstTry, cancellationToken)
+            .WaitAsync(LoopbackServer.Deadline, cancellationToken);
+        await server.WaitForTimersAtAsync(firstTry, 1, cancellationToken);
+
+        return (call, command);
+    }
+
     // Moves the clock by a third, which ends the wait of every call, and completes once this many calls wait again.
     public static async Task PassThirdAsync(LoopbackServer server, int calls, CancellationToken cancellationToken)
     {
