@@ -86,8 +86,8 @@ Windows agent on the test base. Repeating the Write returned its original outcom
    command ended in its audit log, and sends the outcome to any node, signed with its own
    key. The node keeps the first outcome of the command, and only from the agent it handed
    the command to. It sets a signal for the command and one for the agent, whose worker is
-   free again, and confirms the outcome to the agent with a signed answer. The agent records the confirmation and removes the file; until then it
-   sends the outcome again.
+   free again, and confirms the outcome to the agent with a signed answer. The agent
+   records the confirmation and removes the file; until then it sends the outcome again.
 9. **The caller.** The node where the call waits wakes, reads the outcome from the store
    and returns it: Succeeded with the result and the user messages of 1C, Failed with a
    code, Refused with the code of the check, Expired, or Unknown when the effect of a Write

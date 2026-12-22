@@ -341,7 +341,7 @@ ranges include their endpoints.
 
 | Option | Default and range | Effect |
 | --- | --- | --- |
-| `ConnectionString` | Required | Points to the store's PostgreSQL database. Use the same database across the nodes of one server. |
+| `ConnectionString` | Required | Points to the store's PostgreSQL database. Use the same database across the nodes of one server. Calls that wait together read the store together, so set `Maximum Pool Size` in it so that the pools of all nodes stay below `max_connections` of PostgreSQL. |
 | `Schema` | `outpost`. 1–63 lowercase letters, digits and underscores, starting with a letter | Isolates the store's tables and migration history. Choose a name PostgreSQL allows. PostgreSQL reserves the `pg_` prefix. Migrations report the PostgreSQL error. |
 | `SigningKeyPem` | Required unless an `IOutpostSigningKeySource` is registered | Signs commands and server answers the agent acts on. Keep it in the application's secret storage. Checked during registration when set. |
 | `SignalKeyPrefix` | `outpost`. Up to 64 characters from `A–Z a–z 0–9 . _ : -`, with nonempty dot-separated segments | Gives this store its own signal names when several applications share a Signals host. |

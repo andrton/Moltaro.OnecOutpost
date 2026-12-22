@@ -447,8 +447,8 @@ internal sealed class OutpostServer : IOutpostServer
     // does not share. After any wait the caller's token is checked first: a cancelled call leaves its command as it is.
     //
     // While no poll took the command, a wait lasts at most a third of TakeTimeout, and a pass that finds a third or more
-    // of it gone tries to renew the command (rule 7), so that a try that did not renew it leaves one more before the
-    // deadline. Nothing else renews a command: once no call waits for it, it expires within TakeTimeout.
+    // of it gone tries to renew the command (rule 7), so there are two tries before the deadline. Nothing else renews a
+    // command: once no call waits for it, it expires within TakeTimeout.
     private async Task<OutpostOutcome?> WaitForOutcomeAsync(Guid commandId, CancellationToken cancellationToken)
     {
         TimeSpan third = _options.TakeTimeout / 3;

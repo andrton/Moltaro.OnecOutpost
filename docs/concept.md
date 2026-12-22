@@ -252,7 +252,8 @@ machine, as section 11 says.
      that time after its last caller stopped waiting, its node stopped or its agent
      disconnected. When nothing runs in its mode, for example because no worker could open
      a session in 1C, it expires too: after the last run ended, its take deadline moves on
-     at most once.
+     at most once. A queue that starts to move only in the last third of a command's time
+     starts too late for that command.
    - A command that was ever handed out may still reach the agent, from a lost or held-back
      poll answer, and the agent accepts it until its own clock passes the take deadline
      plus the skew (rule 1). So the agent's clock decides when such a command expires.

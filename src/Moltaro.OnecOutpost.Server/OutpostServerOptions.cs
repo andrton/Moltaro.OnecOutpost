@@ -142,7 +142,8 @@ public sealed class OutpostServerOptions
     /// <para>
     /// The deadline stays once no call waits for the command or the agent is not connected, and the command then expires
     /// within this time. When nothing runs in the mode any more, the deadline moves on at most once after the last run
-    /// ended.
+    /// ended. A call tries at each third of this time, so a command also expires when nothing ran in its mode until the
+    /// last third.
     /// </para>
     /// <para>
     /// A command that was handed out expires only when the agent's own signed time shows that it can no longer accept
