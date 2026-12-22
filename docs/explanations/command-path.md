@@ -46,7 +46,7 @@ Windows agent on the test base. Repeating the Write returned its original outcom
    and the caller key, and carry the script, the parameters, the time it was issued, its
    take deadline (30 seconds by default), the allowed clock skew and the size limit of its
    outcome. The call now waits for the outcome of that command. While the command waits
-   behind a running one of the same base and mode, the call has it signed again with a
+   and others of the same base and mode run before it, the call has it signed again with a
    later take deadline, so a queue of parallel calls does not expire.
 3. **The signal.** Once the command is in the store, the node sets a signal for the agent.
    It wakes whatever waits for that agent, on any node, to read the store. When a signal is
@@ -85,8 +85,8 @@ Windows agent on the test base. Repeating the Write returned its original outcom
 8. **The outcome.** The agent keeps the outcome in a file on its disk, records how the
    command ended in its audit log, and sends the outcome to any node, signed with its own
    key. The node keeps the first outcome of the command, and only from the agent it handed
-   the command to. It sets a signal for the command and confirms the outcome to the agent
-   with a signed answer. The agent records the confirmation and removes the file; until then it
+   the command to. It sets a signal for the command and one for the agent, whose worker is
+   free again, and confirms the outcome to the agent with a signed answer. The agent records the confirmation and removes the file; until then it
    sends the outcome again.
 9. **The caller.** The node where the call waits wakes, reads the outcome from the store
    and returns it: Succeeded with the result and the user messages of 1C, Failed with a

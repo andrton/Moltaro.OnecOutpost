@@ -31,7 +31,8 @@ The server pairs agents, holds their polls and runs commands through them.
 `AddOutpostServer` registers it and `MapOutpostAgents` maps the endpoints of the agents: an
 agent pairs over HTTP with a pairing token, its signed polls are authenticated, and each
 newer poll records the agent's lease, its bases and its claims of base keys, and is
-answered with the commands it takes, or without commands when its hold ends. The
+answered with the commands it takes, or without commands when its hold ends or a worker it
+declared busy is free again. The
 application creates pairing tokens, lists, renames and revokes agents and releases base keys, and
 every node purges the tokens that expired unused, with their pending agents, and the
 ended commands after `OutcomeRetention`.
@@ -59,7 +60,9 @@ Any number of callers may send commands to one base at the same time. The comman
 base and mode wait in the order they were created and do not expire while others run
 before them; with one worker they run strictly one after another, and the next one starts
 as soon as the worker is free. This works with the agents of every earlier version too,
-since the server itself ends the wait of their polls.
+since the server itself ends the wait of their polls. Only when a command ended together
+with its worker, for example at the run limit, does an earlier agent take the next one no
+sooner than its open poll ends, at most `PollTimeout` later.
 
 Several nodes keep these rules when messages are lost or held. Over loopback, with two
 server nodes on one PostgreSQL, the signals host in one node and a client in the other, the

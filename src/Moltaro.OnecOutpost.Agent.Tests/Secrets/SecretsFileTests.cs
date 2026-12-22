@@ -177,7 +177,7 @@ public sealed class SecretsFileTests
         Assert.DoesNotContain("S3cret", exception.Message, StringComparison.Ordinal);
     }
 
-    // workers is required in 0.x, even when no base names a worker account.
+    // workers is required, even when no base names a worker account.
     [Fact]
     public void A_file_without_workers_fails_with_FormatException()
     {

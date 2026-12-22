@@ -323,7 +323,7 @@ on its machine; the application revokes it and creates a new token.
   The agent frees a worker before it sends the outcome, so its next poll declares it. The
   previous poll, not this one, is the measure because a poll can be written before the
   command ends and arrive after its outcome. It also bounds these answers to two for each
-  outcome.
+  outcome, while the clocks of the server nodes agree.
 - **The answer to an older poll** comes at once, with no commands. `newest` is the newest
   number recorded for the agent, from 1 to 2⁶². The agent waits a tenth of its
   `retryDelayMax` before its next poll, so that a duplicated or retried request cannot make

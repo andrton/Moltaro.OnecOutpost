@@ -239,18 +239,20 @@ machine, as section 11 says.
    seconds by default. Then it ends as Expired. Taking and expiring are one conditional
    change of the command in the store, judged by the clock of the node that makes the
    change; the first to commit wins, whatever the clocks say.
-   - **A command keeps its place behind a running one.** While no poll has taken the
+   - **A command keeps its place in a queue that moves.** While no poll has taken the
      command, every call that waits for it moves its take deadline on, at about each third
      of the time it gives: the node signs the same command again, with a new issue time and
-     a new take deadline. It does so only while the agent is connected and another command
-     of the same base and mode runs. So a command does not expire because others run before
+     a new take deadline. It does so only while the agent is connected and the queue moves:
+     another command of the same base and mode runs, or one that a poll took has ended since
+     the waiting one was last signed. So a command does not expire because others run before
      it, and a wait in the queue is still finite, since every run has a limit (rule 9).
    - A command that a poll took is never signed again, so one signed form of a command at
      most leaves the server.
    - A command that no poll ever took expires at its take deadline. So it expires within
      that time after its last caller stopped waiting, its node stopped or its agent
-     disconnected, and also when nothing runs in its mode, for example because no worker
-     could open a session in 1C.
+     disconnected. When nothing runs in its mode, for example because no worker could open
+     a session in 1C, it expires too: after the last run ended, its take deadline moves on
+     at most once.
    - A command that was ever handed out may still reach the agent, from a lost or held-back
      poll answer, and the agent accepts it until its own clock passes the take deadline
      plus the skew (rule 1). So the agent's clock decides when such a command expires.
@@ -513,7 +515,8 @@ for the agents it talks to.
     answered, signed by the server, with the agent's identity, the registered key and the
     server's public signing key;
   - **poll**, carrying what section 4 lists: answered with the commands for the agent, or
-    with none when its timeout ends, and with the server's time;
+    with none when its timeout ends or a worker it declared busy is free again, and with
+    the server's time;
   - **outcome**, carrying the identity of a command and its outcome: answered with the
     confirmation.
 - A command travels as the exact UTF-8 bytes of its JSON with a separate ECDSA P-256
@@ -578,7 +581,7 @@ shows the shell's commands.
 | D7 | The audit log is written before a command runs, and it is also the agent's journal | The administrator sees everything that was done, independently of the server, and there is one record, not two |
 | D8 | A caller key makes a command run once per base. It is required for a Write and optional for a Read. A Write runs in one transaction, and its result is checked before the commit. An unknown outcome is said to be unknown | A repeated call never posts a document twice, a failure means nothing changed, and a long command can be found again after a restart |
 | D9 | The store is PostgreSQL through the library's own EF Core context. Nodes share nothing in memory and are woken through `ISignals` of Moltaro.Signals, which the application provides | Any node serves any request, and an application with its own signals keeps one mechanism |
-| D10 | An agent that is not connected gives Unavailable at once. A command waits for a poll for at most its take deadline, then expires. A call that waits behind a running command moves that deadline on until a poll takes the command. A command that was handed out expires only when the agent's own signed time shows it can no longer accept it. Nothing is delivered later | A caller knows at once, a queue of parallel callers does not expire, and a command reported as expired never runs |
+| D10 | An agent that is not connected gives Unavailable at once. A command waits for a poll for at most its take deadline, then expires. A call whose command waits in a queue that moves takes that deadline further until a poll takes the command. A command that was handed out expires only when the agent's own signed time shows it can no longer accept it. Nothing is delivered later | A caller knows at once, a queue of parallel callers does not expire, and a command reported as expired never runs |
 | D11 | COM runs only in worker processes, per base and mode, with the connector's bitness, and they end with the agent | A failure of COM ends at most the commands of one base, and no orphan session outlives the agent |
 | D12 | Scripts run in safe mode. The administrator of the agent machine may turn it off for the Writes of a base; its COM workers then run under a Windows account of their own (the owner, 21 November 2026, after O1) | A script can work with data but cannot reach the operating system of the machine it runs on. A typical configuration does not post a document in safe mode, so without the exception a Write would be of no use there |
 | D13 | The agent's private key and the 1C passwords are encrypted with DPAPI for the machine, in the agent's data folder, to which only administrators, SYSTEM and the agent's account have rights. The signing key of the server stays in the application's secret storage. The only secret in the store is that of an unused pairing token, deleted when it is used or removed by the purge after it expires | No secret travels, none lives long in the store, and a copied file is useless |
