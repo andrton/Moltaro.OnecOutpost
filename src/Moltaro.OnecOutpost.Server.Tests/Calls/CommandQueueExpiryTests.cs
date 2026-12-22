@@ -8,9 +8,10 @@ using static Moltaro.OnecOutpost.Server.Tests.Calls.CommandQueue;
 namespace Moltaro.OnecOutpost.Server.Tests.Calls;
 
 // The end of the wait behind a running command, over loopback HTTP with the fake clock (concept rules 7 and 8). The
-// take deadline of a command moves on only while a call waits for it, another command of its base and mode runs and
-// its agent is connected. Once one of these no longer holds, the command ends as Expired at most TakeTimeout after its
-// last renewal, so no wait is endless and nothing that nobody waits for runs later.
+// take deadline of a command moves on only while a call waits for it, its agent is connected, and another command of its
+// base and mode runs or, once a poll took it, ended since the waiting one was last signed. Once one of these no longer
+// holds, the command ends as Expired at most TakeTimeout after its last renewal, so no wait is endless and nothing that
+// nobody waits for runs later.
 [Trait("Requires", "PostgreSQL")]
 public sealed class CommandQueueExpiryTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
@@ -144,6 +145,110 @@ public sealed class CommandQueueExpiryTests(PostgreSqlFixture postgres) : IClass
         Assert.Equal(created.Id, outcome.CommandId);
         Assert.Equal(deadline, server.Clock.GetUtcNow());
         Assert.InRange(server.Clock.GetUtcNow(), leaseEnds, leaseEnds + TakeTimeout);
+    }
+
+    // The running command ends five seconds after the waiting one was signed, which ends the poll that lists it. From
+    // then on the agent polls without a free worker, as one whose worker ended with the command and cannot open a
+    // session again. The call renews its command once, at 10 seconds, for the command that ended since it was signed. At
+    // 20 and 30 seconds none ended since the renewal, and the call ends at 40.
+    [Fact]
+    public async Task When_the_last_command_ended_and_no_worker_becomes_free_the_waiting_one_is_renewed_once_and_expires_TakeTimeout_later()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using LoopbackServer server = await LoopbackServer.StartAsync(
+            postgres,
+            "calls_queue_expiry_last_ended",
+            cancellationToken);
+        using TestAgent agent = await server.PairAgentAsync(cancellationToken);
+        OutpostCommandMessage running = await RunAsync(server, agent, Poll(agent, 1), cancellationToken);
+        (Task<OutpostOutcome> call, CommandRow created) = await WaitJoinedBehindAsync(
+            server,
+            agent,
+            CallerKey,
+            cancellationToken);
+        OutpostPollRequest poll = Poll(agent, 0, running.Id);
+        Task<AgentAnswer> held = await server.HoldPollAsync(agent, poll, cancellationToken);
+
+        server.Clock.Advance(Third / 2);
+        await EndAsync(agent, running.Id, cancellationToken);
+        Assert.Empty(agent.ReadPollAnswer(poll, await held).Commands);
+        poll = Poll(agent, 0);
+        held = await server.HoldPollAsync(agent, poll, cancellationToken);
+
+        server.Clock.Advance(Third / 2);
+        await server.WaitForTimersAtAsync(server.Clock.GetUtcNow() + Third, 1, cancellationToken);
+        DateTimeOffset deadline = server.Clock.GetUtcNow() + TakeTimeout;
+        Assert.Equal(deadline, await DeadlineAsync(server, created.Id, cancellationToken));
+
+        await PassThirdAsync(server, 1, cancellationToken);
+        Assert.Equal(deadline, await DeadlineAsync(server, created.Id, cancellationToken));
+
+        await PassThirdAsync(server, 1, cancellationToken);
+        Assert.Empty(agent.ReadPollAnswer(poll, await held).Commands);
+        await server.HoldPollAsync(agent, Poll(agent, 0), cancellationToken);
+        Assert.Equal(deadline, await DeadlineAsync(server, created.Id, cancellationToken));
+        Assert.False(call.IsCompleted, "The call ended before the take deadline of its command.");
+
+        server.Clock.Advance(Third);
+        OutpostOutcome outcome = await call;
+
+        Assert.Equal(OutpostOutcomeKindEnum.Expired, outcome.Kind);
+        Assert.Equal(created.Id, outcome.CommandId);
+        Assert.Equal(deadline, server.Clock.GetUtcNow());
+        Assert.True(await server.IsConnectedAsync(agent.Id, cancellationToken));
+        await AssertExpiredAsync(server, created.Id, deadline, cancellationToken);
+    }
+
+    // Two Reads wait, and the agent, connected all the while, takes neither. The second is signed 15 seconds after the
+    // first, so the first ends as Expired 15 seconds after that, between the two tries to renew the second. No poll ever
+    // took the first, so its end moves no queue: the second expires at the take deadline that it was created with.
+    [Fact]
+    public async Task A_command_that_ended_without_being_taken_does_not_renew_the_one_behind_it()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan half = Third / 2;
+        await using LoopbackServer server = await LoopbackServer.StartAsync(
+            postgres,
+            "calls_queue_expiry_never_taken",
+            options => options.LeaseGrace = LongGrace,
+            cancellationToken);
+        using TestAgent agent = await server.PairAgentAsync(cancellationToken);
+        await StartRunningAsync(server, agent, "nothing", cancellationToken);
+        (Task<OutpostOutcome> first, CommandRow firstRow) = await WaitJoinedBehindAsync(
+            server,
+            agent,
+            "report-16",
+            cancellationToken);
+        await PassThirdAsync(server, 1, cancellationToken);
+        server.Clock.Advance(half);
+        (Task<OutpostOutcome> second, CommandRow secondRow) = await WaitJoinedBehindAsync(
+            server,
+            agent,
+            CallerKey,
+            cancellationToken);
+
+        // The second try of the first, and the first try of the second.
+        server.Clock.Advance(half);
+        await server.WaitForTimersAtAsync(firstRow.Deadline, 1, cancellationToken);
+        server.Clock.Advance(half);
+        await server.WaitForTimersAtAsync(server.Clock.GetUtcNow() + Third, 1, cancellationToken);
+
+        server.Clock.Advance(half);
+        Assert.Equal(OutpostOutcomeKindEnum.Expired, (await first).Kind);
+        await AssertExpiredAsync(server, firstRow.Id, firstRow.Deadline, cancellationToken);
+
+        // The second try of the second.
+        server.Clock.Advance(half);
+        await server.WaitForTimersAtAsync(server.Clock.GetUtcNow() + Third, 1, cancellationToken);
+        Assert.True(await server.IsConnectedAsync(agent.Id, cancellationToken));
+        Assert.Equal(secondRow.Deadline, await DeadlineAsync(server, secondRow.Id, cancellationToken));
+
+        server.Clock.Advance(Third);
+        OutpostOutcome outcome = await second;
+
+        Assert.Equal(OutpostOutcomeKindEnum.Expired, outcome.Kind);
+        Assert.Equal(secondRow.Id, outcome.CommandId);
+        Assert.Equal(secondRow.Deadline, server.Clock.GetUtcNow());
     }
 
     // The agent is connected all the while and takes nothing more, as one whose workers for Reads cannot open a session

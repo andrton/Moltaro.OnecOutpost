@@ -11,15 +11,20 @@ using static Moltaro.OnecOutpost.Server.Tests.Calls.CommandQueue;
 namespace Moltaro.OnecOutpost.Server.Tests.Calls;
 
 // Commands that queue behind a running one, over loopback HTTP with the fake clock (concept rules 7 and 8): while a call
-// waits for its command, another command of the same base and mode runs and the agent is connected, the take deadline of
-// the waiting command moves on, so the command outlives TakeTimeout and runs when its turn comes. The command that a
-// poll takes is the one signed form of it that ever leaves the server.
+// waits for its command, the agent is connected and the queue of the same base and mode moves, the take deadline of the
+// waiting command moves on, so the command outlives TakeTimeout and runs when its turn comes. The queue moves while
+// another command runs, and when one that a poll took ended since the waiting command was last signed. The command that
+// a poll takes is the one signed form of it that ever leaves the server.
 [Trait("Requires", "PostgreSQL")]
 public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     // The guard of the calls of the test of twenty Reads, in place of the deadline of TestCalls, which is a guard
     // against a hang and states nothing: the last of them waits while all the others run, some seconds in all.
     private static readonly TimeSpan QueueDeadline = TimeSpan.FromMinutes(5);
+
+    // The time from the outcome of a command to a try to renew those behind it, and from the try to the next take, in
+    // the test whose tries fall between the two.
+    private static readonly TimeSpan Gap = TimeSpan.FromSeconds(1);
 
     // The agent polls as an agent of 0.2 does. It opens its next poll as soon as it has an answer: with its one worker
     // free it takes a command, and while the command runs it lists it and declares no free worker. Each Read runs for
@@ -57,6 +62,56 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
             Assert.Equal(OutpostOutcomeKindEnum.Succeeded, outcome.Kind);
             Assert.Equal(command.Id, outcome.CommandId);
         }
+    }
+
+    // One worker runs a command, and three Reads wait behind it. The call of the third tries to renew its command 10 and
+    // 20 seconds after it was signed, and each time the running command has ended a second before and the agent takes
+    // the next one a second later, so that nothing runs at the try. The second Read is taken 21 seconds after the third
+    // was signed and still runs at 30, the first take deadline of the third.
+    [Fact]
+    public async Task A_command_does_not_expire_though_every_try_to_renew_it_falls_between_the_end_of_a_command_and_the_take_of_the_next()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using LoopbackServer server = await StartAsync("calls_queue_gaps", cancellationToken);
+        using TestAgent agent = await server.PairAgentAsync(cancellationToken);
+        OutpostCommandMessage running = await RunAsync(server, agent, Poll(agent, 1), cancellationToken);
+        (Task<OutpostOutcome> first, CommandRow firstRow) = await WaitJoinedBehindAsync(
+            server,
+            agent,
+            "report-17",
+            cancellationToken);
+        (Task<OutpostOutcome> second, CommandRow secondRow) = await WaitJoinedBehindAsync(
+            server,
+            agent,
+            "report-18",
+            cancellationToken);
+        (Task<OutpostOutcome> third, CommandRow thirdRow) = await WaitJoinedBehindAsync(
+            server,
+            agent,
+            "report-19",
+            cancellationToken);
+
+        Guid firstTaken = await EndAndTakeAroundTryAsync(server, agent, running.Id, thirdRow, 3, cancellationToken);
+        Assert.Equal(firstRow.Id, firstTaken);
+        Guid secondTaken = await EndAndTakeAroundTryAsync(server, agent, firstTaken, thirdRow, 2, cancellationToken);
+        Assert.Equal(secondRow.Id, secondTaken);
+        AssertSucceeded(await first, firstRow.Id);
+
+        // At its first take deadline the call of the third either waits again or ends.
+        server.Clock.Advance(thirdRow.Deadline - server.Clock.GetUtcNow());
+        await Task.WhenAny(
+            third,
+            server.WaitForTimersAtAsync(server.Clock.GetUtcNow() + Third, 1, cancellationToken));
+        Assert.False(third.IsCompleted, "The third Read ended at its first take deadline, though the queue moved.");
+
+        await EndAsync(agent, secondTaken, cancellationToken);
+        OutpostCommandMessage thirdTaken = agent.ReadCommand(
+            await TakeAsync(server, agent, Poll(agent, 1), cancellationToken));
+        await EndAsync(agent, thirdTaken.Id, cancellationToken);
+
+        AssertSucceeded(await second, secondRow.Id);
+        Assert.Equal(thirdRow.Id, thirdTaken.Id);
+        AssertSucceeded(await third, thirdRow.Id);
     }
 
     // The creator of the command goes away; the repeat with its caller key goes on waiting, past the take deadline that
@@ -208,6 +263,30 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
             schemaName,
             options => options.LeaseGrace = TimeSpan.FromMinutes(1),
             cancellationToken);
+    }
+
+    // Ends the running command a gap before the next try to renew the last command of the queue, and has the agent take
+    // the next one, which it gives, a gap after the try. `waiting` calls have then tried, and wait again. The last
+    // command was signed, or renewed, a third before the try, and the try renews it.
+    private static async Task<Guid> EndAndTakeAroundTryAsync(
+        LoopbackServer server,
+        TestAgent agent,
+        Guid running,
+        CommandRow last,
+        int waiting,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset signedAt = await DeadlineAsync(server, last.Id, cancellationToken) - TakeTimeout;
+        DateTimeOffset tryAt = signedAt + Third;
+
+        server.Clock.Advance(tryAt - Gap - server.Clock.GetUtcNow());
+        await EndAsync(agent, running, cancellationToken);
+        server.Clock.Advance(Gap);
+        await server.WaitForTimersAtAsync(tryAt + Third, waiting, cancellationToken);
+        Assert.Equal(tryAt + TakeTimeout, await DeadlineAsync(server, last.Id, cancellationToken));
+        server.Clock.Advance(Gap);
+
+        return agent.ReadCommand(await TakeAsync(server, agent, Poll(agent, 1), cancellationToken)).Id;
     }
 
     // The agent runs the command for four thirds, polling all the while, and sends its outcome, which ends the poll
