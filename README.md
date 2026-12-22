@@ -73,8 +73,8 @@ command made meanwhile; the command of a lost poll answer is handed out again an
 poll and an exact replay take nothing; a lost confirmation sends the outcome again and it is
 counted once; a command delivered after a lost answer stays taken; with the signals host
 stopped, waits end at their deadlines and nothing is lost; and a poll replayed after the
-agent's clock was set back is older. The loopback measurement was within the 100 ms p95
-target in every case. See [Measured latency](#measured-latency).
+agent's clock was set back is older. The loopback measurement of 25 November 2026 was within
+the 100 ms p95 target in every case. See [Measured latency](#measured-latency).
 
 The agent keeps its files. At a start it checks that the access lists of its data folder
 admit nobody else, reads `policy.json`, `agent.json` with its identity and the pinned
@@ -247,6 +247,19 @@ target.
 | 1 | 5 min | Outcome to waiting caller | 12.41 | 24.43 | 93.73 |
 | 2 | 5 min | Call to waiting poll | 13.55 | 22.29 | 107.66 |
 | 2 | 5 min | Outcome to waiting caller | 12.57 | 20.97 | 63.37 |
+
+The time from the outcome of one command to the delivery of the next one that waits for the
+same worker was measured on 22 December 2026 on the same machine, with polls as agents up to
+0.2.1 send them. The target does not cover it. Other programs kept the processor 60–95%
+busy, so the figures are higher than on an idle machine: in the same run the two intervals
+above had a p95 of 26–103 ms.
+
+| Nodes | Poll timeout | Measured interval | p50 | p95 | Max |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 1 | 25 s | Outcome to the next command | 92.87 | 272.38 | 1600.93 |
+| 2 | 25 s | Outcome to the next command | 63.97 | 171.02 | 899.71 |
+| 1 | 5 min | Outcome to the next command | 57.87 | 104.28 | 1511.41 |
+| 2 | 5 min | Outcome to the next command | 59.67 | 89.72 | 517.96 |
 
 ## What it is, and what it is not
 
