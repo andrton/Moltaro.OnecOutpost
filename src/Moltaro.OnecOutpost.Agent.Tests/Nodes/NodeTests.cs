@@ -146,7 +146,7 @@ public sealed class NodeTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         LoopbackServer first = await nodes.RestartFirstAsync(cancellationToken);
         await connected;
 
-        // A Read: the poll held now was sent while the Write held the agent's one write worker.
+        // A Read: the poll held now declares the worker for Read free, whether or not it was sent while the Write ran.
         Task<OutpostOutcome> read = await first.StartCallAsync(
             agent.Id,
             () => TestCalls.CallAsync(first.Server, "read", null, cancellationToken),

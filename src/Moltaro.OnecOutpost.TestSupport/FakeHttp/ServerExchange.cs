@@ -24,6 +24,9 @@ internal sealed class ServerExchange
     private readonly TaskCompletionSource<HttpResponseMessage> _answer =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // Completed once the agent aborted the request before it had an answer.
+    private readonly TaskCompletionSource _aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public ServerExchange(FakeServer server, HttpRequestMessage request, byte[] body)
     {
         _server = server;
@@ -110,6 +113,11 @@ internal sealed class ServerExchange
 
     internal Task<HttpResponseMessage> Answered => _answer.Task;
 
+    internal void Abort()
+    {
+        _aborted.TrySetResult();
+    }
+
     // The values of a header, in their order; none when the request has no such header.
     public IReadOnlyList<string> Values(string name)
     {
@@ -145,6 +153,16 @@ internal sealed class ServerExchange
         return ReadOutcome().Outcome.ToArray();
     }
 
+    // Completes once the agent aborted the request before it had an answer, as when its wait ended or another poll
+    // replaced it: an event a test waits for. It fails the test when the agent does not within the deadline of the tests.
+    public Task AbortedAsync()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        return _aborted.Task.WaitAsync(TestTimes.Deadline, cancellationToken);
+    }
+
+    // The answer reaches nobody when the agent aborted the request before.
     public void Answer(HttpResponseMessage response)
     {
         Assert.True(_answer.TrySetResult(response), "The request was answered before.");
