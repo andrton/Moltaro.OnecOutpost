@@ -23,12 +23,13 @@ internal sealed class CommandRow
     public string? CallerKey { get; set; }
 
     // The exact bytes of the command that were signed (§7 of docs/protocol.md), handed out as they are, and the
-    // server's signature over them (§3). The script and the parameters are read from them where they are compared.
+    // server's signature over them (§3). The script and the parameters are read from them where they are compared. A
+    // renewal replaces both, with Deadline, while the command is Waiting; once handed out they never change (rule 7).
     public byte[] Bytes { get; set; } = null!;
 
     public byte[] Signature { get; set; } = null!;
 
-    // The take deadline, the skew and the outcome limit that the command carries, as they were signed (§7).
+    // The take deadline, the skew and the outcome limit that the command carries, as they were last signed (§7).
     public DateTimeOffset Deadline { get; set; }
 
     public TimeSpan Skew { get; set; }

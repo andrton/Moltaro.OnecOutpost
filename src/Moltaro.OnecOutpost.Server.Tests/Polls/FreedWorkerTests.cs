@@ -24,7 +24,7 @@ public sealed class FreedWorkerTests(PostgreSqlFixture postgres) : IClassFixture
 
     private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
 
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_held_poll_is_answered_at_once_when_the_command_it_lists_ends_and_the_next_poll_takes_the_command_that_waited()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -53,7 +53,7 @@ public sealed class FreedWorkerTests(PostgreSqlFixture postgres) : IClassFixture
 
     // The poll and the outcome cross on the path: the poll was built while the command ran, and is recorded a second
     // after the outcome was kept. The command ended after the agent's poll before this one, so this poll may not know.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_poll_recorded_after_the_outcome_of_the_command_it_still_lists_as_running_is_answered_at_once()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -78,7 +78,7 @@ public sealed class FreedWorkerTests(PostgreSqlFixture postgres) : IClassFixture
     }
 
     // The outcome wakes the poll, which finds no command that waits and stays held.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_poll_whose_command_ended_while_nothing_waited_stays_held_and_is_answered_at_once_when_a_command_is_created()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -106,7 +106,7 @@ public sealed class FreedWorkerTests(PostgreSqlFixture postgres) : IClassFixture
     // An agent whose worker stays busy, or that gets no confirmation of the outcome, goes on to list the ended command
     // and to declare no free worker. The held poll and the first one recorded after the outcome are answered at once;
     // the second is held to its end, so no agent is made to poll in a loop. The command that waits is due all the while.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_poll_that_still_lists_an_ended_command_is_held_once_another_poll_was_recorded_after_its_outcome()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -141,7 +141,7 @@ public sealed class FreedWorkerTests(PostgreSqlFixture postgres) : IClassFixture
 
     // A Read runs, and next to it a Write in the same base or a Read in another base; a second command waits for the
     // worker of the latter. The end of the Read wakes the poll, which stays held; the end of the latter ends it.
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("mode")]
     [InlineData("base")]
     public async Task The_end_of_a_command_does_not_end_a_held_poll_for_a_command_that_waits_for_the_busy_worker_of_another(string other)
@@ -188,7 +188,7 @@ public sealed class FreedWorkerTests(PostgreSqlFixture postgres) : IClassFixture
     }
 
     // The node that keeps the outcome wakes the poll on the other through the signals (principle 6).
-    [Theory(Skip = SkipReason.NotImplemented)]
+    [Theory]
     [InlineData("first")]
     [InlineData("second")]
     public async Task An_outcome_kept_by_one_node_ends_at_once_the_poll_held_on_the_other(string pollNode)

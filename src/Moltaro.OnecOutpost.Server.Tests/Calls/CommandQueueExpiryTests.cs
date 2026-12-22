@@ -23,7 +23,7 @@ public sealed class CommandQueueExpiryTests(PostgreSqlFixture postgres) : IClass
 
     // The caller goes away after one renewal. The command that ran ends when the take deadline comes, and the worker is
     // free: the next poll is held, and hands out only the new command that a repeat with the caller key creates.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_command_whose_call_was_cancelled_expires_TakeTimeout_after_its_last_renewal_and_no_later_poll_gets_it()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -66,7 +66,7 @@ public sealed class CommandQueueExpiryTests(PostgreSqlFixture postgres) : IClass
     // agent polls the other node, on which nothing waits for the command: a poll with a free worker is held to its end
     // without it. Without the host no set wakes a poll, so the new command of a repeat with the caller key, which the
     // expiry of the old one freed (rule 4), is created before the poll that takes it.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_command_whose_only_waiting_call_was_on_a_node_that_stopped_expires_TakeTimeout_after_its_last_renewal()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -107,7 +107,7 @@ public sealed class CommandQueueExpiryTests(PostgreSqlFixture postgres) : IClass
     // The agent took a command and never polls again. Its lease ends ten seconds after the hold that its poll could
     // have had, 34 seconds after the poll. The renewal at 30 seconds is the last one: the round at 40 seconds leaves
     // the deadline as it is, and the call ends at 60 seconds, within TakeTimeout of the end of the lease.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task When_the_agent_disappears_the_renewals_end_with_its_lease_and_the_call_ends_as_Expired_within_TakeTimeout()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

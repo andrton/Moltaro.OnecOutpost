@@ -230,8 +230,8 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
             "nodes_delivered_later",
             options =>
             {
-                options.TakeTimeout = TimeSpan.FromSeconds(5);
-                options.ClockSkew = TimeSpan.FromSeconds(5);
+                options.TakeTimeout = TimeSpan.FromSeconds(10);
+                options.ClockSkew = TimeSpan.FromSeconds(2);
             },
             cancellationToken);
         await using TestProxy proxy = TestProxy.Start();

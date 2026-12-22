@@ -15,17 +15,20 @@ namespace Moltaro.OnecOutpost.Server.Endpoints;
 // poll, answering a signature that does not verify or a body that breaks its rules with the signed refusal of §9. The
 // store then decides: an agent that is not paired gets the bare 403, an older poll its signed answer at once, and the
 // newest poll is held. While it is held it takes the commands that are due for its free modes, and answers at once
-// with what it took; otherwise its hold ends when its time is up, when the agent goes away or, when the container has
-// the IHostApplicationLifetime of the application, when the node stops. Without one, a node that stops holds its polls
-// until their hold ends or the web server aborts them.
+// with what it took. It also answers at once, without commands, when a command waits for a worker that the poll
+// declares busy and that has become free since (rule 8): the agent then opens its next poll, which declares it.
+// Otherwise its hold ends when its time is up, when the agent goes away or, when the container has the
+// IHostApplicationLifetime of the application, when the node stops. Without one, a node that stops holds its polls until
+// their hold ends or the web server aborts them.
 //
 // The signing key is taken once the agent is found paired and not revoked, and before the body is read, so before
 // the poll is recorded or any answer, a signed refusal included, is signed: a key that cannot be obtained fails the
 // request and changes nothing.
 //
 // Nodes share nothing in memory (principle 6). A held poll is woken through the signals, on the key of its agent, and
-// then takes from the store, which alone tells it that a command is due, that a newer poll replaced it or that its
-// agent was revoked. A wake-up that was lost costs it at most its hold, whose end reads the store too.
+// then takes from the store, which alone tells it that a command is due, that a worker became free, that a newer poll
+// replaced it or that its agent was revoked. A wake-up that was lost costs it at most its hold, whose end reads the
+// store too.
 internal sealed class PollHandler
 {
     private readonly OutpostStore _store;
@@ -107,8 +110,8 @@ internal sealed class PollHandler
 
         // A group of its own, so that a set of the key wakes this poll whatever else waits on it, an older poll of the
         // agent included. Subscribed before the poll is recorded, so that the set of every command created for the
-        // agent once it is recorded reaches it; a set that came before the subscription was open on the host is
-        // covered by the pass that follows its Joined.
+        // agent and of every outcome kept from it once it is recorded reaches it; a set that came before the
+        // subscription was open on the host is covered by the pass that follows its Joined.
         using ISignalSubscription wakes = _signals.Subscribe(_options.SignalKey(agentId), Guid.NewGuid().ToString("N"));
 
         PollRecord record = await _store.RecordPollAsync(
@@ -145,7 +148,14 @@ internal sealed class PollHandler
         // without commands keeps this length for the whole hold, and an answer with them is at most the limit.
         long room = OutpostProtocol.PollAnswerLimit - OutpostCodec.Write(Answer(record.State, [])).Length;
 
-        PollTake? take = await HoldAsync(context, agentId, poll, room, wakes, holdEnds.Token);
+        PollTake? take = await HoldAsync(
+            context,
+            agentId,
+            poll,
+            record.PreviousPollAt,
+            room,
+            wakes,
+            holdEnds.Token);
 
         if (take is not null)
         {
@@ -169,11 +179,13 @@ internal sealed class PollHandler
     // Passes and waits until a pass decides the answer or the hold ends: its time is up, the request is aborted or the
     // node stops, whichever comes first; the stop of the node only when the container has the lifetime of the
     // application. A pass is a take. It decides the answer when it took anything, since a poll that takes answers and so
-    // takes once, or when it found the agent revoked or the poll replaced. Null when the hold ended without such a pass.
+    // takes once, when it found that a worker became free, or when it found the agent revoked or the poll replaced.
+    // Null when the hold ended without such a pass.
     private async Task<PollTake?> HoldAsync(
         HttpContext context,
         Guid agentId,
         OutpostPollRequest poll,
+        DateTimeOffset? previousPollAt,
         long room,
         ISignalSubscription wakes,
         CancellationToken holdEnds)
@@ -188,9 +200,14 @@ internal sealed class PollHandler
 
         while (!held.IsCancellationRequested)
         {
-            PollTake take = await _store.TakeCommandsAsync(agentId, poll, room, context.RequestAborted);
+            PollTake take = await _store.TakeCommandsAsync(
+                agentId,
+                poll,
+                previousPollAt,
+                room,
+                context.RequestAborted);
 
-            if (take.State.Revoked || take.State.Newest is not null || take.Commands.Count > 0)
+            if (take.State.Revoked || take.State.Newest is not null || take.Commands.Count > 0 || take.WorkerFreed)
             {
                 return take;
             }

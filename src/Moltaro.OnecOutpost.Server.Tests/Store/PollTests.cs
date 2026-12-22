@@ -178,6 +178,45 @@ public sealed class PollTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.Equal(clock.GetUtcNow(), row.LastPollAt);
     }
 
+    // Concept rule 8: whether a worker became free is judged since the agent's poll before. The change of a poll holds
+    // the row of the agent open, and a newer poll waits for it, then replaces it: the poll before is the one it waited
+    // for, not the one that was the newest when both came.
+    [Fact]
+    public async Task A_poll_that_waits_for_the_record_of_another_of_its_agent_gives_the_moment_of_that_one_as_the_poll_before()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        MigratedSchema schema = await MigratedSchema.CreateAsync(postgres, "polls_at_once", cancellationToken);
+        FakeClock clock = new();
+        OutpostStore store = new(schema.ConnectionString, schema.Name, clock);
+        StoreAgent agent = await StoreAgent.PairAsync(store, clock, cancellationToken);
+        PollRecord first = await agent.RecordAsync(agent.NextPoll([ReadOnly("accounting")], []), cancellationToken);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        long number = agent.NextPoll([ReadOnly("accounting")], []).Number;
+        DateTimeOffset recordedAt = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Task<PollRecord> record;
+
+        await using (HeldLock other = await HeldLock.TakeAsync(
+            schema.ConnectionString,
+            $"""
+            UPDATE {schema.Name}.agents
+            SET newest_poll = {number}, last_poll_at = '{recordedAt:O}'
+            WHERE id = '{agent.Id}'
+            """,
+            cancellationToken))
+        {
+            record = agent.RecordAsync(agent.NextPoll([ReadOnly("accounting")], []), cancellationToken);
+
+            await other.WaitForAsync([record], cancellationToken);
+            await other.CommitAsync(cancellationToken);
+        }
+
+        Assert.Null(first.PreviousPollAt);
+        Assert.Null((await record).State.Newest);
+        Assert.Equal(recordedAt, (await record).PreviousPollAt);
+    }
+
     // Concept rule 13: the polls of an agent that is not paired take nothing. The poll declares a key that no agent
     // holds, which a poll that was recorded would claim.
     [Theory]

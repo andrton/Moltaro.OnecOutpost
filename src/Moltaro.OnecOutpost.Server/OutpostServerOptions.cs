@@ -126,12 +126,23 @@ public sealed class OutpostServerOptions
     public TimeSpan LeaseGrace { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// The take deadline of a command, counted from its creation: 1 second to 1 hour, 30 seconds by default.
+    /// The time that a command waits for a poll of its agent to take it: 1 second to 1 hour, 30 seconds by default.
     /// </summary>
     /// <remarks>
-    /// A command waits for a poll of its agent, for example while the workers of its base are busy, until this
-    /// deadline, and then ends as <see cref="OutpostOutcomeKindEnum.Expired"/>. A command that was handed out expires
-    /// only when the agent's own signed time shows that it can no longer accept it.
+    /// <para>
+    /// The take deadline of a command is this long after its creation. A command that no poll took by then ends as
+    /// <see cref="OutpostOutcomeKindEnum.Expired"/>.
+    /// </para>
+    /// <para>
+    /// A command does not expire because others run before it: while the agent is connected and another command of the
+    /// same base and mode runs, every call that waits for the command moves its take deadline on, to this long from
+    /// then. So a call may wait longer than this. The deadline stays once no call waits for the command, the agent is
+    /// not connected or nothing runs in the mode, and the command then expires within this time.
+    /// </para>
+    /// <para>
+    /// A command that was handed out expires only when the agent's own signed time shows that it can no longer accept
+    /// it.
+    /// </para>
     /// </remarks>
     public TimeSpan TakeTimeout { get; set; } = TimeSpan.FromSeconds(30);
 

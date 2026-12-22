@@ -25,7 +25,7 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
     // free it takes a command, and while the command runs it lists it and declares no free worker. Each Read runs for
     // four thirds of TakeTimeout, longer than the hold of a poll, and the outcome ends the poll held then. So the last
     // Read waits for over twelve minutes, by a clock on which a command that nothing renewed lasts thirty seconds.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task Twenty_parallel_reads_to_one_worker_succeed_one_at_a_time_in_the_order_created_though_each_runs_longer_than_TakeTimeout()
     {
         const int Count = 20;
@@ -61,7 +61,7 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
 
     // The creator of the command goes away; the repeat with its caller key goes on waiting, past the take deadline that
     // the command was created with.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_command_waits_on_and_runs_while_any_call_with_its_caller_key_waits_for_it()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -96,7 +96,7 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
     // The agent stops right after it took a command, and starts again when the take deadline of the two behind it, as
     // they were created, has come, within the lease of its last poll. By its audit log the command it had received has
     // no outcome, so it lists it and reports it as Failed `lost` (rule 3). Its new worker takes the next ones in turn.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task An_agent_that_restarts_within_its_lease_goes_on_with_the_queue_and_gets_no_command_twice()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -130,7 +130,7 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
     // were created, and it is taken three seconds after its second renewal. The answer is lost, so a later poll, which
     // does not list it, gets it again: the call has passed its command meanwhile, less than two thirds of TakeTimeout
     // before its take deadline and with a command still running, and has left the bytes as they were taken.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_renewed_command_is_handed_out_as_the_same_signed_command_with_new_times_and_again_with_the_same_bytes()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -169,7 +169,7 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
     // The race of a renewal and a take of the same command. The test holds the lock that a take holds on the row of its
     // agent. The call passes its command, finds that no poll took it, and its renewal waits for the lock; the command is
     // then made HandedOut, as the take that holds the lock would make it, and the lock is released.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_renewal_waits_for_a_take_of_its_agent_and_leaves_a_command_that_the_take_handed_out_as_it_was()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
