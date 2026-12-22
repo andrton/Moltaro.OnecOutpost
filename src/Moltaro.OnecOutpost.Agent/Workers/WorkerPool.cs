@@ -10,11 +10,13 @@ namespace Moltaro.OnecOutpost.Agent.Workers;
 // The COM workers of every base and mode of the policy, the run limits of their commands (concept rules 8 and 9) with
 // what turns an executor's object into the outcome sent, and the slots that start the workers again with a growing
 // delay (concept §5). No lock; who owns what:
-// - the loop's task calls Open, Free, RunAsync and Release, and owns the lists of slots, the held workers and each
-//   worker's IsHeld and Running;
+// - the loop's task calls Open, Opened, Free, RunAsync and Release, and owns the lists of slots, the held workers and
+//   each worker's IsHeld and Running;
 // - the task of each slot starts, opens and disposes the workers of its slot, one at a time, and publishes the one
 //   whose open gave true with Volatile.Write; Free and RunAsync read it with Volatile.Read, so a worker read late is one
-//   not yet opened and free is only under-declared. Start may run on several slots' tasks at once;
+//   not yet opened and free is only under-declared. After the publish it completes Opened, which it replaces first with
+//   Interlocked.Exchange, as several slots may publish at once: whoever read Opened before Free either counts the
+//   worker or has the task that this completes. Start may run on several slots' tasks at once;
 // - the task of a run changes only its own worker: it drops it, and then completes the worker's end after its last use
 //   of the process. Release reads what it left after the loop awaited the run;
 // - a slot touches its published worker again only after the worker's end, or once the pool's token is cancelled. Only
@@ -45,6 +47,10 @@ internal sealed partial class WorkerPool : IAsyncDisposable
     // The worker that each command holds, from RunAsync to Release.
     private readonly Dictionary<Guid, Worker> _held = [];
 
+    // Completed by the next worker that opens, and replaced just before, so that Opened never stays completed. Its
+    // continuations run apart, so that the loop never goes on inside a slot's task.
+    private TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     // The token of the slots, which they pass to their delays and opens. Only DisposeAsync cancels it, first: a stop of
     // the host ends the loop, whose runs then kill their workers, and only after that the slots, so that no slot
     // disposes a process that a run still uses.
@@ -60,6 +66,10 @@ internal sealed partial class WorkerPool : IAsyncDisposable
         _clock = clock;
         _firstDelay = policy.FirstRetryDelay;
     }
+
+    // Completes once a worker opened that Free may not have counted yet. A caller that waits for a free worker takes this
+    // task before it looks at Free, so that it misses none, and takes a new one after each.
+    public Task Opened => Volatile.Read(ref _opened).Task;
 
     // Gives each mode of every base as many slots as it has workers, each with a task of its own, and returns at once;
     // every slot's first start happens before it returns, in the policy's order. Each open races
@@ -268,6 +278,7 @@ internal sealed partial class WorkerPool : IAsyncDisposable
         if (opened)
         {
             slot.Publish(worker);
+            Interlocked.Exchange(ref _opened, new(TaskCreationOptions.RunContinuationsAsynchronously)).SetResult();
             race.Cancel();
 
             return true;

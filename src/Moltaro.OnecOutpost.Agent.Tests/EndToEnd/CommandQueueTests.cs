@@ -19,7 +19,7 @@ public sealed class CommandQueueTests(PostgreSqlFixture postgres) : IClassFixtur
 
     // The script of the first Read runs until every other Read is created, so all of them wait behind it. Each Read
     // returns its own parameters.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task Reads_sent_together_to_one_worker_all_succeed_one_after_another_in_the_order_they_were_created()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

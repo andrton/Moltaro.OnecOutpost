@@ -62,7 +62,7 @@ public sealed class LostMessageTests(PostgreSqlFixture postgres) : IClassFixture
     // when the Read ends: the agent replaces the poll, so that answer never reaches it. The poll that replaces it, on
     // the second node, is newer and does not list the Write, so it hands the Write out again (rule 11), and the agent
     // runs it once. The clock does not move.
-    [Fact(Skip = SkipReason.NotImplemented)]
+    [Fact]
     public async Task A_command_in_the_answer_of_a_poll_that_the_agent_replaced_is_handed_out_again_and_runs_once()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

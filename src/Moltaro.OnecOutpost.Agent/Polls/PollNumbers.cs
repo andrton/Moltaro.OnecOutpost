@@ -94,9 +94,10 @@ internal sealed class PollNumbers
 
         if (_counting)
         {
-            // One poll is open at a time and the last number given was a counted one, so a server that answers it as
-            // older has recorded polls of this identity that the log does not hold: the log was cleared, and with it
-            // the commands it had received. The reservation leaves no number, so that nothing runs until a new pairing.
+            // One poll is open at a time, and the answer is to the last number given, a counted one: every poll before
+            // it, one that the agent replaced included, had a lower number. So a server that answers it as older has
+            // recorded polls of this identity that the log does not hold: the log was cleared, and with it the commands
+            // it had received. The reservation leaves no number, so that nothing runs until a new pairing.
             _log.Reservation(_agent, OutpostProtocol.MaxPollNumber + 1);
 
             throw new AgentStopException(
