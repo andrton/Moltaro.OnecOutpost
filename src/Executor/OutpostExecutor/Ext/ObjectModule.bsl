@@ -34,6 +34,10 @@
 // and trims a text by that size. The compatibility mode 8.2.13 has no function that encodes a text
 // as UTF-8, so the bytes are counted from the codes of the characters: a 1C string is a sequence
 // of UTF-16 code units, and a surrogate pair is one character of four bytes.
+//
+// The codes are read from short pieces of a text, which PieceOf gives, never from the text itself:
+// one CharCode takes the longer, the longer its text is, so a walk over a long text would take
+// minutes.
 
 Function Run(Mode, Script, ParametersJson, CallerKey, OutcomeLimit) Export
 
@@ -486,32 +490,61 @@ EndFunction
 Function ForbiddenPosition(Text, From)
 
 	Length = StrLen(Text);
-	Position = From;
+	Start = From;
 
-	While Position <= Length Do
+	While Start <= Length Do
 
-		Code = CharCode(Text, Position);
+		Piece = PieceOf(Text, Start);
+		PieceLength = StrLen(Piece);
+		Position = 1;
 
-		If Code = 0 Then
-			Return Position;
-		ElsIf Code >= 55296 And Code <= 56319 Then
-			If Position = Length Then
-				Return Position;
+		While Position <= PieceLength Do
+
+			Code = CharCode(Piece, Position);
+
+			If Code = 0 Then
+				Return Start + Position - 1;
+			ElsIf Code >= 55296 And Code <= 56319 Then
+				// Only the last piece ends with a high surrogate, which is then a lone one.
+				If Position = PieceLength Then
+					Return Start + Position - 1;
+				EndIf;
+				Following = CharCode(Piece, Position + 1);
+				If Following < 56320 Or Following > 57343 Then
+					Return Start + Position - 1;
+				EndIf;
+				Position = Position + 2;
+			ElsIf Code >= 56320 And Code <= 57343 Then
+				Return Start + Position - 1;
+			Else
+				Position = Position + 1;
 			EndIf;
-			Following = CharCode(Text, Position + 1);
-			If Following < 56320 Or Following > 57343 Then
-				Return Position;
-			EndIf;
-			Position = Position + 2;
-		ElsIf Code >= 56320 And Code <= 57343 Then
-			Return Position;
-		Else
-			Position = Position + 1;
-		EndIf;
+
+		EndDo;
+
+		Start = Start + PieceLength;
 
 	EndDo;
 
 	Return 0;
+
+EndFunction
+
+// The next piece of the text from Start, at most 4000 characters: the whole rest of the text, or a
+// piece that ends before a high surrogate rather than with it, so that no surrogate pair falls into
+// two pieces.
+Function PieceOf(Text, Start)
+
+	Piece = Mid(Text, Start, 4000);
+
+	If StrLen(Piece) = 4000 Then
+		LastCode = CharCode(Piece, 4000);
+		If LastCode >= 55296 And LastCode <= 56319 Then
+			Return Left(Piece, 3999);
+		EndIf;
+	EndIf;
+
+	Return Piece;
 
 EndFunction
 
@@ -574,40 +607,50 @@ Function FittingLength(Text, Budget, Size)
 
 	Size = 2;
 	Length = StrLen(Text);
-	Position = 1;
+	Start = 1;
 
-	While Position <= Length Do
+	While Start <= Length Do
 
-		Code = CharCode(Text, Position);
-		Step = 1;
+		Piece = PieceOf(Text, Start);
+		PieceLength = StrLen(Piece);
+		Position = 1;
 
-		If Code >= 55296 And Code <= 56319 Then
-			Step = 2;
-			CharacterSize = 4;
-		ElsIf Code = 34 Or Code = 92 Then
-			CharacterSize = 2;
-		ElsIf Code = 8 Or Code = 9 Or Code = 10 Or Code = 12 Or Code = 13 Then
-			CharacterSize = 2;
-		ElsIf Code < 32 Then
-			CharacterSize = 6;
-		ElsIf Code < 128 Then
-			CharacterSize = 1;
-		ElsIf Code < 2048 Then
-			CharacterSize = 2;
-		Else
-			CharacterSize = 3;
-		EndIf;
+		While Position <= PieceLength Do
 
-		If Size + CharacterSize > Budget Then
-			Break;
-		EndIf;
+			Code = CharCode(Piece, Position);
+			Step = 1;
 
-		Size = Size + CharacterSize;
-		Position = Position + Step;
+			If Code >= 55296 And Code <= 56319 Then
+				Step = 2;
+				CharacterSize = 4;
+			ElsIf Code = 34 Or Code = 92 Then
+				CharacterSize = 2;
+			ElsIf Code = 8 Or Code = 9 Or Code = 10 Or Code = 12 Or Code = 13 Then
+				CharacterSize = 2;
+			ElsIf Code < 32 Then
+				CharacterSize = 6;
+			ElsIf Code < 128 Then
+				CharacterSize = 1;
+			ElsIf Code < 2048 Then
+				CharacterSize = 2;
+			Else
+				CharacterSize = 3;
+			EndIf;
+
+			If Size + CharacterSize > Budget Then
+				Return Start + Position - 2;
+			EndIf;
+
+			Size = Size + CharacterSize;
+			Position = Position + Step;
+
+		EndDo;
+
+		Start = Start + PieceLength;
 
 	EndDo;
 
-	Return Position - 1;
+	Return Length;
 
 EndFunction
 
@@ -617,20 +660,30 @@ Function Utf8Size(Text)
 
 	Size = 0;
 	Length = StrLen(Text);
+	Start = 1;
 
-	For Position = 1 To Length Do
+	While Start <= Length Do
 
-		Code = CharCode(Text, Position);
+		Piece = PieceOf(Text, Start);
+		PieceLength = StrLen(Piece);
 
-		If Code < 128 Then
-			Size = Size + 1;
-		ElsIf Code < 2048 Then
-			Size = Size + 2;
-		ElsIf Code >= 55296 And Code <= 57343 Then
-			Size = Size + 2;
-		Else
-			Size = Size + 3;
-		EndIf;
+		For Position = 1 To PieceLength Do
+
+			Code = CharCode(Piece, Position);
+
+			If Code < 128 Then
+				Size = Size + 1;
+			ElsIf Code < 2048 Then
+				Size = Size + 2;
+			ElsIf Code >= 55296 And Code <= 57343 Then
+				Size = Size + 2;
+			Else
+				Size = Size + 3;
+			EndIf;
+
+		EndDo;
+
+		Start = Start + PieceLength;
 
 	EndDo;
 

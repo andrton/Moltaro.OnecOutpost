@@ -273,7 +273,9 @@ outcome for the retention of the server, 7 days by default; after that a repeat 
   default, a limit of the server (`OutcomeSizeLimit`). When it would be larger, the executor first trims the error
   text and then the messages, and sets `MessagesTrimmed`. A result that still does not fit fails the command with
   `result-too-large`, and a Write is rolled back. The library does not send a result in parts: read a large list in
-  pages, as [A page of the items of a catalog](#a-page-of-the-items-of-a-catalog) shows.
+  pages, as [A page of the items of a catalog](#a-page-of-the-items-of-a-catalog) shows. The executor measures the
+  outcome inside 1C, which takes some seconds for each million characters. A Write is measured before its commit, so
+  its transaction and its locks last that much longer: return little from a Write.
 - **The command**, its script and its parameters, is at most 1 MiB by default (`CommandSizeLimit`). A larger one is
   a mistake of the call, which throws `ArgumentException`.
 - **The run limit** of each mode of a base is set by the administrator in the local policy, 10 minutes by default. A
