@@ -505,7 +505,8 @@ Function ForbiddenPosition(Text, From)
 			If Code = 0 Then
 				Return Start + Position - 1;
 			ElsIf Code >= 55296 And Code <= 56319 Then
-				// Only the last piece ends with a high surrogate, which is then a lone one.
+				// A piece ends with a high surrogate only when no low surrogate follows it in the text, so
+				// it is a lone one.
 				If Position = PieceLength Then
 					Return Start + Position - 1;
 				EndIf;
@@ -530,9 +531,8 @@ Function ForbiddenPosition(Text, From)
 
 EndFunction
 
-// The next piece of the text from Start, at most 4000 characters: the whole rest of the text, or a
-// piece that ends before a high surrogate rather than with it, so that no surrogate pair falls into
-// two pieces.
+// The next piece of the text from Start, at most 4000 characters. When the last of the 4000 is a high
+// surrogate, the piece ends before it, so that no surrogate pair falls into two pieces.
 Function PieceOf(Text, Start)
 
 	Piece = Mid(Text, Start, 4000);

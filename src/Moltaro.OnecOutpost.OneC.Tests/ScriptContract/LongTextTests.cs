@@ -107,18 +107,19 @@ public sealed class LongTextTests
         }
     }
 
-    // 4000 pairs are 16,000 bytes, and the limits cut them after some 2200 pairs, beyond the first 4000 characters. Four
-    // limits in a row move the cut over the four bytes of a pair, so nothing but a pair that does not fit is left out.
+    // 4000 pairs are 16,000 bytes, and the limits cut them after some 2200 pairs, beyond the first 4000 characters. The
+    // letter before them puts a pair on the border of two pieces. Four limits in a row move the cut over the four bytes of
+    // a pair, so nothing but a pair that does not fit is left out.
     [Fact]
     public async Task A_long_message_is_trimmed_to_its_limit_and_never_inside_a_surrogate_pair()
     {
         await using WorkerProcess reader = await LabWorkers.TestBaseReadAsync();
-        string whole = string.Concat(Enumerable.Repeat(Pair, 4000));
+        string whole = "A" + string.Concat(Enumerable.Repeat(Pair, 4000));
 
         for (long limit = 9000; limit <= 9003; limit++)
         {
             OutcomeLine read = await reader.RunAsync(
-                TextOf("Char(55357) + Char(56832)", 8000) + "Message(Text);",
+                TextOf("Char(55357) + Char(56832)", 8000) + "Message(\"A\" + Text);",
                 outcomeLimit: limit);
 
             read.AssertIs("succeeded", null);
@@ -127,7 +128,7 @@ public sealed class LongTextTests
 
             string text = Assert.Single(read.Messages);
             Assert.InRange(text.Length, 4001, whole.Length - 1);
-            Assert.True(text.Length % 2 == 0 && whole.StartsWith(text, StringComparison.Ordinal), "The cut is inside a pair.");
+            Assert.True(text.Length % 2 == 1 && whole.StartsWith(text, StringComparison.Ordinal), "The cut is inside a pair.");
         }
     }
 

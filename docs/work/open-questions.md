@@ -53,6 +53,7 @@ None.
 | **Taken** | 21 November 2026, the coordinator, as the planner recommends: a `CharCode` loop is accepted for S9. Its cost inside the transaction of a Write is measured on the lab machine before the default of the outcome limit is trusted, with a result near the limit and with many thousands of user messages, since the executor builds its texts by joining strings (S9 code review, round 1) |
 | **Decides** | The planner, with the figure of the lab; the owner if the default of the limit, a public option, has to change |
 | **Decision** | 25 November 2026, the owner: keep the 16 MiB default in 0.1.0. Carry the measurements of a near-limit Write outcome and a Write with 10,000 user messages into the next stage. The measurements are a follow-up to this release. |
+| **Since** | 24 December 2026: on a deployed agent an outcome of about 650,000 characters took 403 seconds, since one `CharCode` takes the longer, the longer its text is. The executor now walks pieces of 4000 characters; the same loop over 640,000 characters took 1.8 seconds there. Both measurements above are still to be made on the lab machine |
 
 ## Answered
 
