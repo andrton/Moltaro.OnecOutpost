@@ -46,6 +46,18 @@ An entry is a table:
 | **Since** | Epic 1, S9, 21 November 2026: the `.epf` built on the lab machine from the sources of the same branch, against which the tests that need 1C passed |
 | **Until** | Permanent |
 
+### X3. The executor of 1.0.2, built without the Designer
+
+| | |
+| --- | --- |
+| **Rule** | "The oldest supported platform is 1C:Enterprise 8.3.17.1851, and the executor is built with its Designer" (concept D14), the bounds of X1, and "Tests that need 1C … run only on a lab machine" (`AGENTS.md`, "Tests And Samples"), whose lab tests accept a change of the executor |
+| **Departure** | `src/Executor/OutpostExecutor.epf` of 1.0.2 is the file the Designer built for 0.1.0 with the text of its module replaced by `ObjectModule.bsl` of the same commit. `Moltaro.OnecOutpost.OneC.Tests` did not run against it |
+| **Why** | No lab machine is available, and a large outcome took minutes on a deployed agent (Q11) |
+| **Kept small by** | The file holds its module as plain compressed text. The same steps with the module of 0.1.0 give the Designer's file byte for byte; besides the module only the two version marks that belong to it changed. On 27 December 2026 the installed COM worker of 0.2.0 ran it in Reads on 1C:Enterprise 8.3.17.1851, on a restored copy of a base: 64 scripts of 64 were right, and the 61 that the earlier executor also ran gave the same outcomes, but for the line numbers in the texts of errors. No Write ran against it |
+| **Approved** | The owner, 27 December 2026 |
+| **Since** | 1.0.2 |
+| **Until** | The next build of the executor with the Designer on a lab machine, where the tests that need 1C pass |
+
 ## Approved, not in force yet
 
 ### X2. The agent's wait for `100 Continue`

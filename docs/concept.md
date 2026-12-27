@@ -481,7 +481,8 @@ unless the fault is a failed write of the log itself. See [Agent files and COM w
 messages](agent-files.md) for the file layouts, entry types and recovery rules.
 
 **The executor** is built with the Designer of 1C:Enterprise 8.3.17.1851, the oldest
-supported platform. It is committed as the built `.epf` and its XML sources.
+supported platform; the one of 1.0.2 departs from this (X3 of the
+[exceptions](work/exceptions.md)). It is committed as the built `.epf` and its XML sources.
 
 **The console** has these commands:
 

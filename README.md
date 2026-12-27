@@ -7,9 +7,9 @@ across nodes.
 
 ## Start here
 
-- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md).
-- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/server.md).
-- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/scripts.md).
+- [Install and run the Windows agent](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.2/docs/guides/agent.md).
+- [Try the shell and embed the server](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.2/docs/guides/server.md).
+- [Write 1C scripts for Read and Write](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.2/docs/guides/scripts.md).
 
 ## Status
 
@@ -322,19 +322,19 @@ Windows job runs those tests.
 
 ## Packages and downloads
 
-The [Moltaro.OnecOutpost.Server 1.0.1 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/1.0.1)
+The [Moltaro.OnecOutpost.Server 1.0.2 NuGet package](https://www.nuget.org/packages/Moltaro.OnecOutpost.Server/1.0.2)
 includes the protocol assembly. Add it to your ASP.NET Core project with this command.
 
 ```bash
-dotnet add package Moltaro.OnecOutpost.Server --version 1.0.1
+dotnet add package Moltaro.OnecOutpost.Server --version 1.0.2
 ```
 
-Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.1/Moltaro.OnecOutpost-1.0.1-win.zip)
-and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.1/Moltaro.OnecOutpost-1.0.1-win.zip.sha256)
-from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v1.0.1).
+Download the [Windows agent and console ZIP](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.2/Moltaro.OnecOutpost-1.0.2-win.zip)
+and its [SHA-256 checksum](https://github.com/andrton/Moltaro.OnecOutpost/releases/download/v1.0.2/Moltaro.OnecOutpost-1.0.2-win.zip.sha256)
+from [GitHub Releases](https://github.com/andrton/Moltaro.OnecOutpost/releases/tag/v1.0.2).
 The archive contains unsigned programs, so an antivirus program may ask for an
 exception for the agent. Follow the
-[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.1/docs/guides/agent.md).
+[agent installation guide](https://github.com/andrton/Moltaro.OnecOutpost/blob/v1.0.2/docs/guides/agent.md).
 
 ## License
 
